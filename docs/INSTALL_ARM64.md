@@ -90,7 +90,8 @@ pip install --no-deps pathopatch==1.0.2
 dry-run resolved on `linux-aarch64` without additional package conflicts.
 The original working environment first installed conda Pillow 13.0.0 and
 later replaced it with pip Pillow 10.4.0. That working environment was not
-rebuilt for this documentation update.
+rebuilt for this documentation update. An independent recreation later
+installed conda-forge Pillow 10.4.0 from the current YAML pin.
 
 ## Validate
 
@@ -153,8 +154,9 @@ The installation and inference checks in this document were performed on:
 - Ray 2.55.0
 
 The following were not tested: other ARM64 GPUs, AMD64 hosts, discrete
-RTX GPUs, a second clean GB10 recreation of this environment, training,
-and the viewer or annotation tool.
+RTX GPUs, a second physical GB10 machine, training, and the viewer or
+annotation tool. An independent recreation on the same GB10 host is
+recorded below.
 
 ## Successful package versions
 
@@ -250,16 +252,47 @@ driver, Miniforge/Mamba, and network access to conda-forge, rapidsai and
 the PyTorch cu130 wheel index. Exact rebuildability still depends on those
 channels continuing to publish the pinned builds.
 
-A later independent recreation test should:
+An independent recreation was later performed on the same GB10 host:
 
-1. Create a new environment name, leaving the existing `cellvit`
-   environment untouched.
-2. Follow this document from `mamba env create` through
+1. A new environment, `cellvit-repro`, was created from
+   `environment_arm64.yaml`. The existing `cellvit` environment was left
+   untouched and was not cloned.
+2. The documented commands were followed from `mamba env create` through
    `python check_environment_arm64.py` and `pip check`.
-3. Record resolved package versions against the table above.
-4. Only then run the example-slide inference command.
+3. Runtime package versions were compared with the working `cellvit`
+   environment.
+4. One batch-4 CellViT-SAM-H inference run was then performed with the
+   same example slide, checkpoint, GeoJSON export and graph export used
+   in the earlier validation. That recreate used the earlier Ray planner
+   that estimated Ray CPUs from the host CPU count before `ray.init`.
 
-That second environment has not been created yet.
+With warm conda and pip caches, the recreation took about 1 minute 54
+seconds: 7.6 s for `mamba env create`, 62.5 s for the PyTorch wheels,
+9.6 s for the remaining pip requirements, and 0.3 s for PathoPatch. A
+cold-cache install on another machine will take longer. The recreated
+environment occupied 8.63 GiB after installation.
+
+`check_environment_arm64.py` passed. `pip check` reported the same seven
+metadata warnings already listed above. Runtime versions agreed with
+`cellvit` for Python 3.11.18, NumPy 1.26.4, Shapely 1.8.5.post1,
+Pydantic 1.10.22, Pillow 10.4.0, cuCIM 26.04.00, CuPy 13.6.0, Ray 2.55.0,
+PyTorch 2.13.0+cu130 and torchvision 0.28.0+cu130. Pillow 10.4.0 came
+from conda in the recreation and from pip in the original working
+environment. The unpinned transitive conda package `charls` resolved to
+2.4.6 in the recreation and 2.4.5 in `cellvit`.
+
+The batch-4 recreation run detected 37933 nuclei: Connective 34333,
+Inflammatory 3563, Neoplastic 37. Detection JSON, segmentation JSON and
+the graph file were bitwise identical to the earlier Phase 4A batch-4
+outputs. Embeddings were bitwise identical at shape `(37933, 1280)`.
+The GeoJSON files differed only in the random UUID `id` fields generated
+at export time. Wall-clock runtime was 725.8 s, compared with 724.6 s
+for the earlier batch-4 benchmark. Peak PyTorch allocated and reserved
+memory matched exactly.
+
+This recreation used one GB10 host, one example slide and one checkpoint.
+It does not show that another physical machine, driver, or package-channel
+state will rebuild identically.
 
 ## Required inference compatibility fix
 
@@ -269,19 +302,28 @@ Upstream inference requests at least four actors. Ray is initialised with
 and only two actors can start. Extra actors stay pending and `ray.get()`
 waits forever after the patch loop.
 
-The architecture-independent scheduler lives in
-`cellvit/inference/ray_schedule.py`:
+This research branch uses the later scheduler from the independent Ray
+fix. After `ray.init`, the actor plan is taken from Ray's configured CPU
+resources rather than from a pre-initialisation host CPU estimate. The
+scheduler lives in `cellvit/inference/ray_schedule.py`:
 
-- Ray CPU budget is `max(1, cpu_count - 2)`.
+- Ray is still initialised with `max(1, cpu_count - 2)` CPUs.
 - Requested actors remain the upstream value `clip(batch_size / 2, 4, 8)`.
-- If the Ray budget is at least 8 CPUs, each actor keeps the original
-  8-CPU reservation and the actor count is capped to `ray_cpus // 8`.
-- If the Ray budget is below 8 CPUs, one actor is started with a reduced
-  reservation equal to the available Ray CPUs.
+- After initialisation, the actor plan uses `ray.cluster_resources()`.
+- If the configured Ray budget is at least 8 CPUs, each actor keeps the
+  original 8-CPU reservation and the actor count is capped to
+  `ray_cpus // 8`.
+- If the configured Ray budget is below 8 CPUs, one actor is started with
+  a reduced reservation equal to the available Ray CPUs.
 
 On this machine, batch sizes 4, 8 and 16 all used 2 actors with 8 CPUs
 each. Hosts with at least 32 Ray CPUs keep 4 actors for batch 4/8. Hosts
 with at least 64 Ray CPUs keep 8 actors for batch 16.
+
+The original Phase 3, Phase 4A and independent-recreation runs used an
+earlier planner that estimated Ray CPUs from `os.cpu_count()` before
+`ray.init`. On this 20-core host both planners request 2 actors with 8
+CPUs each.
 
 Regression tests:
 
