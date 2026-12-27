@@ -12,16 +12,17 @@ import openslide
 from PIL import Image, ImageDraw
 
 from phase5a_common import (
+    figure_dir,
     add_title,
     class_name,
     draw_scale_bar,
-    ensure_dir,
     load_config,
     load_json,
     load_font,
     prediction_paths,
     um_to_px,
 )
+from viz_palette import draw_class_contour
 
 
 def pick_examples(cells, class_label, n, rng):
@@ -57,12 +58,11 @@ def crop_nucleus(slide, cell, crop_px, slide_w, slide_h):
     return image, x, y
 
 
-def draw_contour(image, cell, origin, color):
+def draw_contour(image, cell, origin, color, palette=None):
     overlay = image.copy()
-    draw = ImageDraw.Draw(overlay)
+    draw = ImageDraw.Draw(overlay, "RGBA")
     contour = [(pt[0] - origin[0], pt[1] - origin[1]) for pt in cell["contour"]]
-    if len(contour) >= 3:
-        draw.line(contour + [contour[0]], fill=color, width=2)
+    draw_class_contour(draw, contour, color, width=2, palette=palette)
     return overlay
 
 
@@ -98,7 +98,7 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
     rng = np.random.default_rng(int(cfg["random_seed"]))
-    out = ensure_dir(cfg["output_dir"] / "figures" / "galleries")
+    out = figure_dir(cfg, "galleries")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     colors = cfg["class_colors"]
     slide = openslide.OpenSlide(str(cfg["slide_path"]))
@@ -118,7 +118,7 @@ def main() -> None:
         records = []
         for cell in selected:
             plain, x, y = crop_nucleus(slide, cell, crop_px, slide_w, slide_h)
-            outlined = draw_contour(plain, cell, (x, y), colors[label])
+            outlined = draw_contour(plain, cell, (x, y), colors[label], cfg["palette"])
             pairs.append((plain, outlined, cell))
             records.append(
                 {

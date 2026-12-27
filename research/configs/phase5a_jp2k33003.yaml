@@ -8,8 +8,25 @@ output_dir: research/outputs/phase5a_jp2k33003
 
 random_seed: 20261226
 
-# Preferred display colors. Original CellViT++ GeoJSON uses a different
-# inflammatory/connective mapping; see research/README.md.
+# Research figure palette. "accessible" loads the shared palette and writes
+# figures under figures/accessible/. Set palette to "legacy" to reproduce the
+# original Phase 5A colors and output locations.
+visualization:
+  palette: accessible
+  palette_path: research/configs/visualization_palette.yaml
+  accessible_subdir: accessible
+  # Optional per-slide overrides, for example:
+  # overrides:
+  #   marker_scale: 1.2
+  #   classes:
+  #     Neoplastic:
+  #       size_px: 26
+  #   density:
+  #     colormap: inferno
+  overrides: {}
+
+# Legacy Phase 5A display colors, also used by the default QuPath export.
+# Original CellViT++ GeoJSON uses a different inflammatory/connective mapping.
 class_colors:
   Neoplastic: [220, 40, 40]
   Inflammatory: [40, 90, 210]
@@ -31,3 +48,17 @@ neoplastic_close_um: 48.0
 neoplastic_wide_um: 120.0
 # Approximate QuPath cursor coordinates reported during visual review.
 qupath_cursor_um: [5260.0, 2605.0]
+
+# Phase 5A.1 orientation settings. Angles use image coordinates with +y down.
+orientation_sigma_um: 1.0
+orientation_sigma_scales_um: [0.5, 1.0, 2.0]
+orientation_neighborhood_um: 12.0
+orientation_neighborhood_scales_um: [8.0, 12.0, 16.0]
+orientation_min_eccentricity: 0.75
+orientation_min_coherence: 0.25
+
+# Phase 5A.1 neoplastic spatial clustering in micrometers.
+neoplastic_dbscan_eps_um: 50.0
+neoplastic_dbscan_min_samples: 3
+neoplastic_dbscan_eps_sensitivity_um: [25.0, 40.0, 50.0, 75.0, 100.0]
+neoplastic_dbscan_min_samples_sensitivity: [3, 4, 5]

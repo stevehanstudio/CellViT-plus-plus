@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from shapely.geometry import Polygon
 
 from phase5a_common import (
+    figure_dir,
     add_title,
     class_name,
     draw_scale_bar,
@@ -25,6 +26,7 @@ from phase5a_common import (
     tissue_mask_from_rgb,
     um_to_px,
 )
+from viz_palette import draw_class_contour, draw_class_marker, ordered_cells, palette_of
 
 
 def nuclei_in_box(cells, x0, y0, x1, y1):
@@ -60,14 +62,21 @@ def render_roi_panel(slide, cells, roi, mpp, colors, detail=False):
     draw_p = ImageDraw.Draw(contours, "RGBA")
     local = nuclei_in_box(cells, roi["x"], roi["y"], roi["x"] + width, roi["y"] + height)
     radius = 3 if detail else 2
-    for cell in local:
-        color = colors[class_name(cell["type"])]
+    palette = palette_of(colors)
+    for cell in ordered_cells(local, colors, lambda c: class_name(c["type"])):
+        name = class_name(cell["type"])
+        color = colors[name]
         cx = cell["centroid"][0] - roi["x"]
         cy = cell["centroid"][1] - roi["y"]
-        draw_c.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=color + (220,))
         contour = [(pt[0] - roi["x"], pt[1] - roi["y"]) for pt in cell["contour"]]
-        if len(contour) >= 3:
-            draw_p.line(contour + [contour[0]], fill=color + (230,), width=2 if detail else 1)
+        if palette is None:
+            draw_c.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=color + (220,))
+            if len(contour) >= 3:
+                draw_p.line(contour + [contour[0]], fill=color + (230,), width=2 if detail else 1)
+            continue
+        size = palette.roi_size(name) * (1.0 if detail else 1.6)
+        draw_class_marker(draw_c, cx, cy, name, colors, size=size)
+        draw_class_contour(draw_p, contour, color, width=2 if detail else 1, palette=palette if detail else None)
     bar_um = 100.0 if detail else 250.0
     for panel in (he, centroids, contours):
         draw_scale_bar(panel, mpp, bar_um)
@@ -114,7 +123,7 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
     rng = np.random.default_rng(int(cfg["random_seed"]))
-    out = ensure_dir(cfg["output_dir"] / "figures" / "rois")
+    out = figure_dir(cfg, "rois")
     qupath_dir = ensure_dir(cfg["output_dir"] / "qupath")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     colors = cfg["class_colors"]

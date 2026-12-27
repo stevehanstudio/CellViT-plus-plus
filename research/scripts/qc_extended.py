@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt
 
 from phase5a_common import (
+    figure_dir,
     add_title,
     class_name,
     draw_scale_bar,
@@ -24,10 +25,11 @@ from phase5a_common import (
     prediction_paths,
     tissue_mask_from_rgb,
 )
+from viz_palette import draw_class_contour
 from phase5a_geometry import clamp_origin, contour_validity, polygon_morphology, um_to_px
 
 
-def render_example(slide, cell, mpp, color, crop_um=64.0):
+def render_example(slide, cell, mpp, color, crop_um=64.0, palette=None):
     crop_px = um_to_px(crop_um, mpp)
     cx, cy = cell["centroid"]
     x, y = clamp_origin(
@@ -40,10 +42,9 @@ def render_example(slide, cell, mpp, color, crop_um=64.0):
     )
     image = slide.read_region((x, y), 0, (crop_px, crop_px)).convert("RGB")
     outlined = image.copy()
-    draw = ImageDraw.Draw(outlined)
+    draw = ImageDraw.Draw(outlined, "RGBA")
     contour = [(pt[0] - x, pt[1] - y) for pt in cell["contour"]]
-    if len(contour) >= 3:
-        draw.line(contour + [contour[0]], fill=color, width=1)
+    draw_class_contour(draw, contour, color, width=1 if palette is None else 2, palette=palette)
     canvas = Image.new("RGB", (crop_px * 2 + 8, crop_px), (255, 255, 255))
     canvas.paste(image, (0, 0))
     canvas.paste(outlined, (crop_px + 8, 0))
@@ -67,7 +68,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args()
     cfg = load_config(args.config)
-    out = ensure_dir(cfg["output_dir"] / "figures" / "qc_extended")
+    out = figure_dir(cfg, "qc_extended")
     table_dir = ensure_dir(cfg["output_dir"] / "qc_extended")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     colors = cfg["class_colors"]
@@ -135,13 +136,13 @@ def main() -> None:
     valid_examples = [valid_pool[i] for i in valid_idx]
 
     sheet(
-        [render_example(slide, item["cell"], mpp, colors[item["class"]]) for item in valid_examples],
+        [render_example(slide, item["cell"], mpp, colors[item["class"]], palette=cfg["palette"]) for item in valid_examples],
         "Valid contour examples",
         "Computationally valid Shapely polygons. Left: H&E. Right: thin contour.",
         out / "valid_contour_gallery.png",
     )
     sheet(
-        [render_example(slide, item["cell"], mpp, colors[item["class"]]) for item in invalid_examples],
+        [render_example(slide, item["cell"], mpp, colors[item["class"]], palette=cfg["palette"]) for item in invalid_examples],
         "Invalid contour examples",
         "Automatic validity failures. These are QC flags, not confirmed segmentation errors.",
         out / "invalid_contour_gallery.png",
@@ -149,7 +150,7 @@ def main() -> None:
     for name in ["extremely_large", "extremely_small", "unusual_aspect_ratio", "candidate_merged", "candidate_fragmented", "artifact_prone_edge_or_dark"]:
         items = flags[name][:6]
         sheet(
-            [render_example(slide, item["cell"], mpp, colors[item["class"]]) for item in items],
+            [render_example(slide, item["cell"], mpp, colors[item["class"]], palette=cfg["palette"]) for item in items],
             name.replace("_", " "),
             "Candidate QC screen. Not a confirmed segmentation error unless visually reviewed.",
             out / f"{name}.png",

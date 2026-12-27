@@ -4,6 +4,12 @@ This report documents visual and quantitative validation of CellViT++
 predictions on the public example slide `JP2K-33003-2.svs`. The work uses
 the existing validated inference results. Inference was not rerun.
 
+Phase 5A.1 corrects the orientation coordinate convention, replaces
+ID-based neoplastic clustering with a spatial method, and removes private
+research identifiers from this public report. Previous Phase 5A orientation
+and neoplastic summaries are retained locally under
+`research/outputs/phase5a_jp2k33003/phase5a_previous/` for comparison.
+
 Predictions are computational labels. They are not a diagnosis. Nuclei from
 one slide are not independent biological replicates. Detection quality,
 segmentation quality, and classification validity are treated separately
@@ -145,7 +151,27 @@ diagnostic probability.
 | Dead | gray `[120, 120, 120]` |
 
 Original CellViT++ GeoJSON colors were preserved only as a documented
-mapping. Converted files and figures use the preferred scheme.
+mapping. The original Phase 5A figures and the default QuPath export use
+this scheme.
+
+### 3.3.1 Accessible palette
+
+Phase 5A.1 adds a shared palette in
+`research/configs/visualization_palette.yaml`. Each class has both a color
+and a marker shape.
+
+| Class | Color | Marker | Overview size (px) | Draw order |
+| --- | --- | --- | --- | --- |
+| Connective | `#0072B2` | filled circle | 3.0 | 1 |
+| Inflammatory | `#E69F00` | filled triangle | 5.2 | 2 |
+| Epithelial | `#56B4E9` | filled square | 5.0 | 3 |
+| Dead | `#555555` | x | 6.0 | 4 |
+| Neoplastic | `#CC79A7` | filled diamond, black outline, white halo | 24.0 | 5 |
+
+Marker sizes are diameters on the level-2 overview raster and can be
+changed per class or with `marker_scale`. Later runs of the research
+scripts use this palette and write to `figures/accessible/`. Set
+`visualization.palette: legacy` to reproduce the original figures.
 
 ### 3.4 Image reading, tissue mask and density
 
@@ -171,10 +197,57 @@ For each valid nuclear contour:
 - Solidity = area / convex-hull area
 - Aspect ratio = long side / short side of the axis-aligned bounding box
 
-Orientation is axial with 180-degree periodicity. Local fiber orientation
-was estimated from the structure tensor of the H&E grayscale crop. The
-fiber axis was taken as perpendicular to the dominant gradient. Alignment
-used the smallest axial difference and doubled-angle mean statistics.
+Orientation is axial with 180-degree periodicity. Image coordinates use
+x as the column, increasing to the right, and y as the row, increasing
+downward. Angles are measured from +x toward +y, which is the display
+convention with positive y down.
+
+scikit-image `structure_tensor` defaults to `order='rc'`, which returns
+`Arr`, `Arc` and `Acc`. The published Phase 5A code unpacked those arrays
+as `Axx`, `Axy` and `Ayy`. That convention is inconsistent with Cartesian
+image coordinates. The corrected implementation uses `order='xy'`, which
+returns `Axx`, `Axy` and `Ayy`. The fiber axis is perpendicular to the
+dominant gradient. Polygon principal-axis orientation already used
+`atan2(vy, vx)` modulo 180° and did not require a coordinate change.
+
+Synthetic parallel-fiber images and matching elongated nuclear polygons
+were measured through the full pipeline. Test tolerances are nuclear
+orientation < 1°, fiber orientation < 2°, parallel difference < 3°,
+perpendicular difference > 85°, and oblique difference within 3° of 30°.
+The previous unpacking measured a horizontal fiber as approximately 90°.
+Axial angles treat 0° and 180° as equivalent.
+
+| Expected | Measured fiber | Measured nuclear | Parallel Δ | Perpendicular Δ | Oblique Δ |
+| --- | --- | --- | --- | --- | --- |
+| 0° | 180.00° | 0.00° | 0.00° | 90.00° | 30.00° |
+| 15° | 14.83° | 15.00° | 0.17° | 89.83° | 30.17° |
+| 30° | 29.82° | 30.00° | 0.18° | 89.82° | 30.18° |
+| 45° | 45.00° | 45.00° | 0.00° | 90.00° | 30.00° |
+| 60° | 60.18° | 60.00° | 0.18° | 89.82° | 29.82° |
+| 75° | 75.17° | 75.00° | 0.17° | 89.83° | 29.83° |
+| 90° | 90.00° | 90.00° | 0.00° | 90.00° | 30.00° |
+| 120° | 119.82° | 120.00° | 0.18° | 89.82° | 30.18° |
+| 150° | 150.18° | 150.00° | 0.18° | 89.82° | 29.82° |
+
+Wraparound case: a 5° fiber measured 4.93° and a 175° nucleus differed by
+9.93°.
+
+Local tissue orientation is estimated three ways:
+
+- A. Grayscale structure tensor sampled at the nuclear centroid.
+- B. The same centroid sample after nuclear pixels are replaced by the
+  nearest surrounding tissue value.
+- C. Eosin optical density after the same nearest-tissue fill, with the
+  structure tensor averaged in a perinuclear annulus. The primary
+  neighborhood is 12 µm, with a 1 µm inner exclusion and sigma 1.0 µm.
+
+Nearest-tissue filling avoids zero-mask edges that would create artificial
+gradients. Primary alignment analysis excludes nuclei with eccentricity
+< 0.75, local coherence < 0.25, or fewer than 20 annulus pixels. Unfiltered
+results are retained. Alignment uses the smallest axial difference,
+doubled-angle means, and the axial alignment score mean cos(2δ). For
+independent uniformly distributed axial orientations the expected median
+absolute difference is 45° and the expected score is 0.
 
 Shape groups used for classification-pattern review:
 
@@ -194,6 +267,8 @@ Original contours were preserved. Repair attempts used
 - Initial workflow: `python research/scripts/run_phase5a.py`
 - Extended workflow: `python research/scripts/run_phase5a_complete.py`
 - Tests: `python -m unittest research.tests.test_phase5a`
+- Phase 5A.1 adds `orientation_measure.py`, `spatial_cluster.py` and
+  `cluster_review.py`.
 
 The extended workflow validates existing predictions and writes only the
 new review products. It does not rerun inference and does not regenerate
@@ -383,6 +458,9 @@ All overview figures use origin at the top-left, y increasing downward.
 | E. Inflammatory density | `research/outputs/phase5a_jp2k33003/figures/whole_slide/E_inflammatory_density.png` |
 | F. 37 neoplastic predictions | `research/outputs/phase5a_jp2k33003/figures/whole_slide/F_neoplastic_map.png` |
 | Numbered neoplastic map | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_numbered_map.png` |
+| Cluster review panels | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_cluster_panels.png` |
+| Cluster context | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_cluster_context.png` |
+| Per-HROI class counts | `research/outputs/phase5a_jp2k33003/roi_panels_4/hroi_class_counts.csv` |
 
 Measured overview observations:
 
@@ -391,6 +469,60 @@ Measured overview observations:
 - Predicted inflammatory nuclei are widespread, with denser pockets.
 - The 37 neoplastic predictions are spatially clustered. Thirty-two of
   them occupy one compact focus.
+
+### 6.1 Accessible spatial maps
+
+New maps are in
+`research/outputs/phase5a_jp2k33003/figures/accessible/spatial_maps/`.
+The original whole-slide figures were left unchanged.
+
+| Figure | File |
+| --- | --- |
+| All classes on original H&E | `all_classes_he.png` |
+| All classes on faded grayscale H&E | `all_classes_faded_grayscale.png` |
+| All classes with light gray tissue outlines | `all_classes_tissue_outline.png` |
+| All classes, coordinates only | `all_classes_coordinates_only.png` |
+| Individual classes | `class_<name>.png` |
+| Individual classes, black on white | `class_<name>_monochrome.png` |
+| Aligned side-by-side classes | `classes_side_by_side.png`, `classes_side_by_side_monochrome.png` |
+| Marker-shape detail | `marker_shape_detail.png` |
+| Total nuclear density | `density_total.png` |
+| Absolute inflammatory density | `density_inflammatory_absolute.png` |
+| Relative inflammatory abundance | `abundance_inflammatory_relative.png` |
+| Absolute versus relative | `inflammatory_absolute_vs_relative.png` |
+
+Density maps use the `cividis` colormap with labeled color bars. Absolute
+density is the number of nuclei divided by the tissue area inside each
+252 µm bin. Relative inflammatory abundance is the percentage of all
+detected nuclei in that bin. Bins are masked when tissue covers less than
+50% of the bin or fewer than 20 nuclei were detected. Of 596 bins with any
+tissue, 438 were retained and 158 were masked for insufficient tissue. No
+retained-tissue bin fell below 20 nuclei. The median bin had 1,268
+nuclei/mm², 110 inflammatory nuclei/mm² and 8.5% inflammatory nuclei.
+Color scales saturate at the 99th percentile.
+
+### 6.2 Accessibility review
+
+Simulated protanopia, deuteranopia and grayscale views are in
+`research/outputs/phase5a_jp2k33003/figures/accessible/accessibility_review/`.
+The color-vision simulations use the Machado et al. (2009) matrices at
+full severity. Values below are CIEDE2000 color differences.
+
+| Pair | View | Legacy | Accessible |
+| --- | --- | --- | --- |
+| Connective vs Neoplastic | Protanopia | 22.9 | 12.3 |
+| Connective vs Neoplastic | Deuteranopia | 6.9 | 24.9 |
+| Connective vs Inflammatory | Protanopia | 57.3 | 55.5 |
+| Connective vs Inflammatory | Deuteranopia | 55.7 | 62.6 |
+| Inflammatory vs Neoplastic | Grayscale | 5.8 | 8.0 |
+
+The neoplastic color `#CC79A7` is close to the median H&E tissue color
+`#DF83A9` (CIEDE2000 5.0). The larger outlined diamond and white halo keep
+those predictions visible. Shape, size and the separate class panels carry
+the class distinction when colors converge. At whole-slide scale the small
+common-class markers are too small for their shapes to be read reliably,
+so the side-by-side panels and the detail view are the better references
+for class identity.
 
 ## 7. Representative histology-candidate ROI galleries
 
@@ -460,18 +592,72 @@ eccentricity, and solidity. All 37 contours were valid.
 | Minimum `type_prob` | 0.232 (N36) |
 | x range | 15,315–24,685 px |
 | y range | 8,726–32,192 px |
-| Nuclei with ≥5 neighbors within 100 µm | 32 |
-| Maximum neighbors within 100 µm | 32 |
+| Median nearest-neighbor distance | 4.67 µm |
+| Maximum other neoplastic neighbors within 100 µm | 31 |
+| Nuclei with ≥5 other neoplastic neighbors within 100 µm | 32 |
 | Median distance to background | 184 µm |
 | Within 50 µm of background | 1 (N03, 28.8 µm) |
 | Off tissue mask | 0 |
 | Local dark fraction > 0.2 | 0 |
 
-The numbered map shows one dense red cluster and five spatially separate
-predictions: N01, N02, N03, N36, and N37.
+The published Phase 5A neighbor counts included each nucleus itself, so the
+maximum was 32. Corrected counts exclude the index nucleus.
 
-The cluster occupies roughly `x = 3825–3909 µm`, `y = 3996–4045 µm`.
-HROI-13 contains 32 of the 37 neoplastic predictions.
+The published zoom selection used `id >= 4`. That rule included isolated
+N36 and N37. Cluster membership is now assigned by DBSCAN on physical
+coordinates, with primary parameters eps = 50 µm and min_samples = 3.
+Every tested combination of eps in {25, 40, 50, 75, 100} µm and
+min_samples in {3, 4, 5} recovered the same membership.
+
+| Group | IDs | n | Notes |
+| --- | --- | --- | --- |
+| Primary cluster | N04–N35 | 32 | Width 82.9 µm, height 48.5 µm, maximum pairwise distance 86.8 µm |
+| Isolated | N01, N02, N03, N36, N37 | 5 | Nearest-neighbor distances 661, 446, 446, 1,374 and 1,374 µm |
+
+Cluster members have median nearest-neighbor distance 4.59 µm, median
+`type_prob` 0.934, median 37 other detected nuclei within 50 µm, median
+local density about 4,711 nuclei/mm², and median local neoplastic fraction
+0.694. Isolated predictions have local neoplastic fraction 0.
+
+HROI-13 was recounted independently from the segmentation table. It
+contains 103 nuclei: Connective 65 (63.1%), Inflammatory 6 (5.8%),
+Neoplastic 32 (31.1%), Epithelial 0, Dead 0. All 32 cluster members lie
+inside HROI-13.
+
+For enrichment, 101 non-neoplastic nuclei with comparable local density
+(36–42 other nuclei within 50 µm) had median local neoplastic fraction
+0.0. The cluster is therefore spatially enriched for neoplastic
+predictions relative to comparable local nuclear density. That enrichment
+is a spatial description. It is not a diagnosis and does not confirm
+malignancy.
+
+The numbered map shows one dense red cluster and five spatially separate
+predictions: N01, N02, N03, N36, and N37. The cluster occupies roughly
+`x = 3825–3909 µm`, `y = 3996–4045 µm`.
+
+### 8.1.1 Per-HROI classification counts
+
+Counts below use centroid membership in each 250 µm HROI.
+
+| ROI | n | Connective | Inflammatory | Neoplastic | Epithelial | Dead |
+| --- | --- | --- | --- | --- | --- | --- |
+| HROI-01 | 61 | 58 (95.1%) | 3 (4.9%) | 0 | 0 | 0 |
+| HROI-02 | 68 | 64 (94.1%) | 4 (5.9%) | 0 | 0 | 0 |
+| HROI-03 | 54 | 54 (100%) | 0 | 0 | 0 | 0 |
+| HROI-04 | 89 | 75 (84.3%) | 14 (15.7%) | 0 | 0 | 0 |
+| HROI-05 | 95 | 82 (86.3%) | 13 (13.7%) | 0 | 0 | 0 |
+| HROI-06 | 70 | 58 (82.9%) | 12 (17.1%) | 0 | 0 | 0 |
+| HROI-07 | 176 | 156 (88.6%) | 20 (11.4%) | 0 | 0 | 0 |
+| HROI-08 | 40 | 35 (87.5%) | 5 (12.5%) | 0 | 0 | 0 |
+| HROI-09 | 30 | 29 (96.7%) | 1 (3.3%) | 0 | 0 | 0 |
+| HROI-10 | 65 | 57 (87.7%) | 8 (12.3%) | 0 | 0 | 0 |
+| HROI-11 | 70 | 60 (85.7%) | 10 (14.3%) | 0 | 0 | 0 |
+| HROI-12 | 80 | 74 (92.5%) | 6 (7.5%) | 0 | 0 | 0 |
+| HROI-13 | 103 | 65 (63.1%) | 6 (5.8%) | 32 (31.1%) | 0 | 0 |
+
+The cluster-review figure uses a shared close-up origin for panels A–E and
+a separate 400 µm context panel F. Scale bars are 25 µm on A–E and 50 µm
+on F.
 
 ### 8.2 Visual observations
 
@@ -550,29 +736,92 @@ class on this slide. Shape does not identify cell type.
 | --- | --- |
 | Summary | `research/outputs/phase5a_jp2k33003/orientation/orientation_summary.json` |
 | Histogram | `research/outputs/phase5a_jp2k33003/figures/orientation/orientation_delta_histogram.png` |
+| Approach comparison | `research/outputs/phase5a_jp2k33003/figures/orientation/orientation_approach_comparison.png` |
 | HROI-01 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-01_orientation.png` |
 | HROI-02 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-02_orientation.png` |
 | HROI-03 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-03_orientation.png` |
 | HROI-11 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-11_orientation.png` |
 
-Across 253 nuclei in four ROIs:
+#### Previous Phase 5A measurements
 
-- Median axial difference between nuclear major axis and local
-  structure-tensor axis: 40.6°
-- Mean axial difference: 41.5°
-- Fraction with difference ≤ 20°: 27.3%
+The published analysis sampled grayscale tissue orientation at the nuclear
+centroid after unpacking the default `order='rc'` tensor as Cartesian
+components. Those values are retained only for comparison and are not the
+corrected result.
 
-| ROI | Nuclear mean | Nuclear resultant | Fiber mean | Fiber resultant | Median axial difference |
+Across 253 nuclei: median axial difference 40.6°, mean 41.5°, fraction
+≤ 20° 27.3%. ROI median differences were HROI-01 22.2°, HROI-02 52.9°,
+HROI-03 46.4° and HROI-11 35.9°. Previous fiber means were approximately
+the complements of the corrected tissue axes.
+
+#### Corrected primary measurements
+
+Primary method: approach C, eosin, 12 µm perinuclear neighborhood,
+sigma 1.0 µm. Of 253 oriented nuclei, 192 met the reliability criteria and
+61 were excluded: 50 with eccentricity < 0.75 and 14 with coherence
+< 0.25, including 3 that failed both. No nucleus failed the 20-pixel
+annulus minimum.
+
+| Set | n | Median Δ | Mean Δ | Alignment score | Fraction Δ ≤ 20° |
 | --- | --- | --- | --- | --- | --- |
-| HROI-01 | 141.5° | 0.833 | 128.3° | 0.626 | 22.2° |
-| HROI-02 | 178.5° | 0.551 | 95.8° | 0.422 | 52.9° |
-| HROI-03 | 159.9° | 0.652 | 109.7° | 0.494 | 46.4° |
-| HROI-11 | 153.7° | 0.595 | 116.5° | 0.632 | 35.9° |
+| Uniform axial null | — | 45.0° | 45.0° | 0.00 | — |
+| Previous Phase 5A | 253 | 40.6° | 41.5° | — | 27.3% |
+| Corrected unfiltered | 253 | 17.7° | 22.7° | 0.604 | 54.2% |
+| Corrected filtered | 192 | 15.3° | 18.8° | 0.707 | 60.9% |
 
-HROI-01 shows the strongest nuclear orientation coherence and the closest
-median alignment. The histogram across the four ROIs is broad. Structure
-tensor orientation estimates local image texture, not a confirmed
-muscle-fiber identity. Alignment must not be used to infer cell identity.
+Approach comparison, unfiltered:
+
+| Approach | Median Δ | Alignment score |
+| --- | --- | --- |
+| A. Centroid | 6.4° | 0.862 |
+| B. Nucleus excluded, centroid | 43.0° | 0.022 |
+| C. Perinuclear eosin | 17.7° | 0.604 |
+
+Approach A is likely circular: the nucleus itself contributes to the
+centroid tensor and produces very small differences. Approach B is close
+to the uniform-null median of 45°. Approach C uses surrounding tissue and
+is the primary measurement.
+
+| ROI | Previous median | Corrected filtered n | Corrected filtered median | Alignment score | Excluded |
+| --- | --- | --- | --- | --- | --- |
+| HROI-01 | 22.2° | 52 | 24.1° | 0.521 | 9 |
+| HROI-02 | 52.9° | 51 | 10.4° | 0.848 | 17 |
+| HROI-03 | 46.4° | 46 | 10.8° | 0.788 | 8 |
+| HROI-11 | 35.9° | 43 | 15.8° | 0.679 | 27 |
+
+Filtered class results: Connective n=188, median 15.2°, score 0.718;
+Inflammatory n=4, median 33.2°, score 0.210. Filtered elongation:
+eccentricity ≥ 0.85 n=138, median 16.1°; remaining reliable nuclei n=54,
+median 14.2°.
+
+Sensitivity, unfiltered primary deltas: neighborhoods 8 / 12 / 16 µm gave
+medians 18.2° / 17.7° / 18.5°. Sigma 0.5 / 1.0 / 2.0 µm gave nearly
+identical medians near 17.7°. A grayscale filled annulus gave median
+11.4°, stronger than eosin. Coherence ≥ 0.40 retained 95 nuclei with
+median 13.0°.
+
+Null models treat nuclei from one slide as spatially dependent, not as
+independent biological replicates. Within-ROI permutation shuffles local
+tissue angles among nuclei. A toroidal shift of the tissue map preserves
+spatial structure while breaking nuclear pairing.
+
+| ROI | Permutation null median | Permutation score percentile | Spatial-shift score percentile |
+| --- | --- | --- | --- |
+| HROI-01 | 26.0° | 0.14 | 0.96 |
+| HROI-02 | 15.8° | 1.00 | 1.00 |
+| HROI-03 | 18.3° | 1.00 | 1.00 |
+| HROI-11 | 15.2° | 0.99 | 0.99 |
+
+HROI-01 is already highly coherent, so shuffled pairings can also look
+aligned. Its median pairing is only modestly better than the within-ROI
+null. HROI-02 and HROI-03 show clearer pairing against both nulls.
+HROI-11 pairing is stronger on the score than on the median. These are
+ROI-level comparisons. They are not slide-level or animal-level
+replicates.
+
+Structure-tensor orientation estimates local image texture, not a
+confirmed muscle-fiber identity. Alignment must not be used to infer cell
+identity.
 
 ## 10. Segmentation quality control
 
@@ -658,7 +907,7 @@ screens.
 python -m unittest research.tests.test_phase5a -v
 ```
 
-Result: 9 tests, all passed.
+Result: 19 tests, all passed.
 
 | Test | Purpose |
 | --- | --- |
@@ -671,58 +920,51 @@ Result: 9 tests, all passed.
 | `test_counts_and_alignment` | Baseline counts and detection/segmentation alignment |
 | `test_object_to_embedding_correspondence` | Graph positions versus segmentation centroids |
 | `test_centroids_inside_slide` | Coordinate bounds |
+| `test_synthetic_fiber_and_nuclear_orientations` | Full-pipeline synthetic fiber and nuclear angles |
+| `test_parallel_perpendicular_and_oblique_pipeline` | Parallel, perpendicular and oblique axial differences |
+| `test_wraparound_near_0_and_180` | Axial wraparound near 0° and 180° |
+| `test_dbscan_and_neighbor_counts_exclude_self` | Spatial clustering and self-excluding neighbor counts |
+| `test_palette_defaults_and_draw_order` | Accessible colors, markers and drawing order |
+| `test_palette_overrides_and_validation` | Configurable marker sizes and rejected settings |
+| `test_config_routes_accessible_output_separately` | Separate accessible output directory |
+| `test_qupath_colors_match_palette` | QuPath colors match the shared palette |
+| `test_density_grid_correction_and_masking` | Tissue-area correction, relative abundance and masking |
+| `test_vision_simulation_shapes` | Color-vision simulation output |
 
 ## 13. Preparation for Phase 5B
 
-This section is a read-only assessment of the existing
-bladder-he-mini-thesis project. No bladder research tissue was processed
-during Phase 5A. The mini-thesis repository was not modified.
+This section is a public, de-identified preparation note for a later
+comparison on confidential unpublished research tissue. No such tissue was
+processed during Phase 5A or Phase 5A.1. The private project repository
+was not modified.
 
-The H&E images in that project are confidential unpublished research
-images. They must not be shared, redistributed, or uploaded.
+Public documentation uses generic aliases only:
 
-### 13.1 Six previously analyzed matched fields
+| Private resource | Public alias |
+| --- | --- |
+| Confidential research project | `PRIVATE-PROJECT-A` |
+| Source research slide | `SLIDE-A` |
+| Previously analyzed fields | `FIELD-01` to `FIELD-06` |
 
-The Cellpose-SAM resolution and diameter comparison used six 1024 × 1024
-native 40× fields, each 269.324288 µm wide, at 0.263012 µm/px.
+Private mappings, original research images, derived crops, coordinates,
+calibration tables and outputs must remain outside Git tracking. A
+filename is not assumed to be de-identified.
 
-| Field | Crop ID | Parent ROI | ROI-relative origin px | Level-0 origin px | Descriptive note from the mini-thesis |
-| --- | --- | --- | --- | --- | --- |
-| F1 | `r1_dense_lymph` | ROI_1 | 1024, 3072 | 77380, 76024 | Dense lymphocyte-like region |
-| F2 | `r1_epithelial_vessel` | ROI_1 | 1024, 1024 | 77380, 73976 | Epithelial-like and vascular region |
-| F3 | `r1_sparse_rbc` | ROI_1 | 0, 0 | 76356, 72952 | Blood-rich region |
-| F4 | `r2_dense_fold` | ROI_2 | 2048, 1024 | 67203, 74180 | Suspected tissue-fold region |
-| F5 | `r2_mixed_nuclei` | ROI_2 | 2048, 2048 | 67203, 75204 | Mixed nuclear morphology |
-| F6 | `r2_stroma_sparse` | ROI_2 | 0, 3072 | 65155, 76228 | Sparse stromal-like region |
+### 13.1 Previously analyzed matched fields
 
-Parent ROIs:
-
-| ROI | Level-0 origin | Size |
-| --- | --- | --- |
-| ROI_1 | 76356, 72952 | 4096 × 4096 px |
-| ROI_2 | 65155, 73156 | 4096 × 4096 px |
-
-The descriptive names are previous visual notes. They are not
-pathologist-confirmed identities.
+A previous resolution and diameter comparison used six native 40× fields
+from `SLIDE-A`. Field dimensions, parent-ROI origins and level-0
+coordinates are stored only in the private mapping. Descriptive visual
+notes from that comparison are not pathologist-confirmed identities.
 
 ### 13.2 Availability of coordinates, dimensions, masks and slide information
 
-| Resource | Available? | Location / note |
-| --- | --- | --- |
-| Field coordinates and physical size | Yes | `figures/12_nuclear_vs_whole_cell/overview/comparison_field_coordinates.csv` |
-| Spatial validation of crop origins | Yes | `figures/12_nuclear_vs_whole_cell/overview/spatial_validation.json` |
-| Level-0 origins | Yes | `experiments/resolution_compare/outputs/resolution_summary.json` |
-| Source slide name and recorded path | Yes | `roi_metadata.json`; slide file `PH 001 C13_085117.svs` is present at the recorded local path |
-| Native calibration | Yes | 40×, 0.263012 µm/px; slide dimensions previously recorded as 113,415 × 87,668 |
-| Parent ROI images | Yes | `rois/ROI_1.png`, `rois/ROI_2.png` |
-| 40× field crops | Yes | `experiments/resolution_compare/crops/{field}_40x.png` |
-| Cellpose-SAM masks and object tables | Yes | `experiments/resolution_compare/outputs/{field}_40x_{diamNone,diam50}_{masks.npy,objects.csv}` |
-| Later nuclear-versus-cell masks | Yes | `experiments/nuclear_vs_cell/masks/{field}_{C,D}_masks.npy` |
-| CellViT++ predictions on these fields | No | Not generated; bladder tissue was not processed in Phase 5A |
-
-The previous comparison did not treat either Cellpose setting as ground
-truth, and no QuPath nuclear annotations were available for precision,
-recall, or IoU against a reference.
+The private project retains field coordinates, spatial validation of crop
+origins, parent-ROI images, 40× crops, Cellpose-SAM masks and later
+nuclear-versus-cell masks. CellViT++ predictions on these fields have not
+been generated. The previous comparison did not treat either Cellpose
+setting as ground truth, and no QuPath nuclear annotations were available
+for precision, recall, or IoU against a reference.
 
 ### 13.3 Proposed reproducible comparison
 
@@ -731,19 +973,18 @@ tissue regions. Neither method should be treated as ground truth.
 
 Proposed workflow:
 
-1. Keep the mini-thesis repository read-only, or copy only the coordinate
-   table and calibration into a new CellViT++ Phase 5B config.
-2. Confirm authorization before opening the confidential slide.
-3. Extract the six 1024 × 1024 level-0 fields from the recorded origins.
+1. Keep `PRIVATE-PROJECT-A` read-only. Copy only a private local mapping
+   into an untracked Phase 5B config.
+2. Confirm authorization before opening `SLIDE-A`.
+3. Extract the six previously analyzed fields from the private origins.
 4. Run CellViT++ on those same physical fields, or crop CellViT++ objects
    from a whole-slide run using the same origins. Record runtime and peak
    memory.
-5. Load the existing Cellpose-SAM 40× masks. Prefer experiment C
-   (diameter 50) as the conservative native-resolution comparator, and
-   keep experiment D as a sensitivity comparator because the previous
-   review found extra lumen objects in the blood-rich field.
+5. Load the existing Cellpose-SAM 40× masks. Prefer the conservative
+   native-resolution comparator, and keep the second diameter setting as a
+   sensitivity comparator.
 6. Convert both outputs to a common object table: centroid, contour or
-   mask, area, and physical units using 0.263012 µm/px.
+   mask, area, and physical units from the private calibration.
 7. Match objects within each field. Report unmatched objects in both
    directions.
 8. Review disagreements visually. Do not convert disagreement counts into
@@ -763,9 +1004,16 @@ Proposed metrics:
 | Visual review | Side-by-side overlays of agreements, splits, merges, and method-only objects, including the fold and blood-rich fields |
 
 Classification should not be the primary Phase 5B endpoint. The public
-example slide already shows that PanNuke labels are not a cardiac or
-bladder cell atlas. Phase 5B is first a detection and segmentation
-comparison.
+example slide already shows that PanNuke labels are not a tissue-specific
+cell atlas. Phase 5B is first a detection and segmentation comparison.
+
+### 13.4 Published-history disclosure
+
+Commit `77b62e4` previously published private project identifiers, a
+source-slide filename, calibration values, crop identifiers and level-0
+coordinates in this report. Those values remain in Git history. History
+was not rewritten. Current public documentation uses generic aliases.
+Derived research images, coordinates and mappings remain untracked.
 
 ## 14. Limitations and remaining scientific uncertainties
 
@@ -781,13 +1029,16 @@ comparison.
 - Several histology ROI identities remain computational candidates.
 - HROI-05 and HROI-06 did not visually confirm the intended vessel or
   adipose identity.
-- Orientation alignment is moderate and ROI-dependent.
+- Orientation alignment is moderate and ROI-dependent after the Phase 5A.1
+  coordinate correction. Centroid sampling can be circular. Nucleus-excluded
+  centroid sampling is near the uniform null.
 - QC flags include expected biological variation as well as possible
   errors.
 - The original segmentation GeoJSON failed to import in QuPath 0.7.0.
 - Interactive QuPath review by the user is still required.
 - No independent pathologist annotation was available.
-- Bladder tissue was not processed. Phase 5B remains a proposal.
+- Confidential research tissue was not processed. Phase 5B remains a proposal.
+- Published Git history still contains private identifiers from Phase 5A.
 
 Open review questions:
 
@@ -797,8 +1048,8 @@ Open review questions:
 3. How many predicted inflammatory nuclei are leukocytes versus small
    stromal or endothelial nuclei?
 4. Which of the 147 invalid contours are visible segmentation errors?
-5. Would the six bladder fields, with known epithelial and inflammatory
-   architecture, produce different CellViT++ class patterns?
+5. Would the six previously analyzed confidential fields produce different
+   CellViT++ class patterns?
 
 ## 15. How to reproduce
 
@@ -849,3 +1100,6 @@ To adapt the workflow to another public slide, copy
     Elsevier.
 11. Kumar V, Abbas AK, Aster JC. *Robbins and Cotran Pathologic Basis of
     Disease*. Elsevier.
+12. Machado GM, Oliveira MM, Fernandes LAF. A physiologically-based model
+    for simulation of color vision deficiency. *IEEE Transactions on
+    Visualization and Computer Graphics*. 2009;15(6):1291-1298.

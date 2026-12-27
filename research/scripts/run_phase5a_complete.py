@@ -13,10 +13,12 @@ SCRIPTS = [
     "validate_predictions.py",
     "histology_roi_gallery.py",
     "neoplastic_review.py",
+    "cluster_review.py",
     "morphology_extended.py",
     "orientation_analysis.py",
     "qc_extended.py",
     "export_hroi_geojson.py",
+    "accessible_figures.py",
 ]
 
 

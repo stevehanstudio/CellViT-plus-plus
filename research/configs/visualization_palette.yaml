@@ -1,0 +1,85 @@
+# Centralized visualization palette for research figures.
+# Colors follow the Okabe-Ito color-blind-friendly set.
+# Marker sizes are diameters in pixels of the whole-slide overview raster.
+
+name: accessible
+
+classes:
+  Connective:
+    color: "#0072B2"
+    marker: circle
+    size_px: 3.0
+    alpha: 0.7
+    edge_color: none
+    edge_width_px: 0.0
+    halo_color: none
+    hatch: ""
+    zorder: 1
+  Inflammatory:
+    color: "#E69F00"
+    marker: triangle
+    size_px: 5.2
+    alpha: 0.95
+    edge_color: "#4A3300"
+    edge_width_px: 0.4
+    halo_color: none
+    hatch: "///"
+    zorder: 2
+  Epithelial:
+    color: "#56B4E9"
+    marker: square
+    size_px: 5.0
+    alpha: 0.9
+    edge_color: "#1F3F55"
+    edge_width_px: 0.5
+    halo_color: none
+    hatch: "..."
+    zorder: 3
+  Dead:
+    color: "#555555"
+    marker: x
+    size_px: 6.0
+    alpha: 0.9
+    edge_color: none
+    edge_width_px: 0.0
+    halo_color: none
+    hatch: "xxx"
+    zorder: 4
+  Neoplastic:
+    color: "#CC79A7"
+    marker: diamond
+    size_px: 24.0
+    alpha: 1.0
+    edge_color: "#000000"
+    edge_width_px: 2.8
+    halo_color: "#FFFFFF"
+    hatch: "\\\\\\"
+    zorder: 5
+
+# Multiplier applied to every overview marker size.
+marker_scale: 1.0
+
+# Marker sizes used on full-resolution ROI crops.
+roi_marker_px: 7.0
+roi_rare_marker_px: 12.0
+contour_halo_color: "#111111"
+
+# Generic non-class series colors.
+series_colors: ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00"]
+
+backgrounds:
+  faded_grayscale_strength: 0.35
+  tissue_outline_color: "#B0B0B0"
+  tissue_outline_width_px: 2.0
+  tissue_outline_smoothing_um: 60.0
+  tissue_outline_threshold: 0.3
+  tissue_outline_min_area_mm2: 0.05
+  monochrome_marker_color: "#000000"
+
+density:
+  colormap: cividis
+  min_tissue_fraction: 0.5
+  min_detections: 20
+  vmax_percentile: 99.0
+  masked_color: "#F2F2F2"
+  masked_hatch_color: "#9A9A9A"

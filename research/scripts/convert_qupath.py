@@ -14,6 +14,7 @@ from phase5a_common import (
     load_json,
     prediction_paths,
 )
+from viz_palette import DEFAULT_PALETTE_PATH, load_palette
 
 
 def polygon_feature(cell: dict, index: int, colors: dict) -> dict:
@@ -81,11 +82,22 @@ def inspect_original_geojson(path: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=None)
+    parser.add_argument(
+        "--accessible",
+        action="store_true",
+        help="Write a separate export under qupath/accessible/ using the accessible palette",
+    )
     args = parser.parse_args()
     cfg = load_config(args.config)
     paths = prediction_paths(cfg)
-    out = ensure_dir(cfg["output_dir"] / "qupath")
-    colors = cfg["class_colors"]
+    if args.accessible:
+        vis = cfg.get("visualization") or {}
+        palette = load_palette(cfg["_root"] / vis.get("palette_path", DEFAULT_PALETTE_PATH), vis.get("overrides"))
+        out = ensure_dir(cfg["output_dir"] / "qupath" / "accessible")
+        colors = palette.colors
+    else:
+        out = ensure_dir(cfg["output_dir"] / "qupath")
+        colors = cfg["legacy_class_colors"]
 
     original = {
         "detection": inspect_original_geojson(paths["detection_geojson"]),

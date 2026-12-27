@@ -14,6 +14,7 @@ import openslide
 from PIL import Image, ImageDraw
 
 from phase5a_common import (
+    figure_dir,
     add_title,
     class_name,
     draw_scale_bar,
@@ -25,6 +26,7 @@ from phase5a_common import (
     tissue_mask_from_rgb,
 )
 from phase5a_geometry import clamp_origin, polygon_morphology, px_to_um, qupath_um_to_px, um_to_px
+from viz_palette import draw_class_contour, draw_class_marker, ordered_cells, palette_of
 
 
 def nuclei_in_box(cells, x0, y0, x1, y1):
@@ -54,12 +56,20 @@ def render_four_panel(slide, cells, roi, mpp, colors):
     draw_o = ImageDraw.Draw(outlines, "RGBA")
     draw_k = ImageDraw.Draw(classified, "RGBA")
     local = nuclei_in_box(cells, roi["x"], roi["y"], roi["x"] + width, roi["y"] + height)
-    for cell in local:
-        color = colors[class_name(cell["type"])]
+    palette = palette_of(colors)
+    for cell in ordered_cells(local, colors, lambda c: class_name(c["type"])):
+        name = class_name(cell["type"])
+        color = colors[name]
         cx = cell["centroid"][0] - roi["x"]
         cy = cell["centroid"][1] - roi["y"]
-        draw_c.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=color + (230,))
         contour = [(pt[0] - roi["x"], pt[1] - roi["y"]) for pt in cell["contour"]]
+        if palette is not None:
+            draw_class_marker(draw_c, cx, cy, name, colors)
+            if len(contour) >= 3:
+                draw_o.line(contour + [contour[0]], fill=(20, 20, 20, 220), width=1)
+                draw_class_contour(draw_k, contour, color, width=2, palette=palette)
+            continue
+        draw_c.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=color + (230,))
         if len(contour) >= 3:
             closed = contour + [contour[0]]
             draw_o.line(closed, fill=(20, 20, 20, 220), width=1)
@@ -67,6 +77,8 @@ def render_four_panel(slide, cells, roi, mpp, colors):
     for panel in (he, centroids, outlines, classified):
         draw_scale_bar(panel, mpp, 50.0)
     overlay_legend(classified, dict(Counter(class_name(c["type"]) for c in local)), colors)
+    if palette is not None:
+        overlay_legend(centroids, dict(Counter(class_name(c["type"]) for c in local)), colors)
     gap = 10
     labels = ["A. H&E", "B. Centroids", "C. Outlines", "D. Classified outlines"]
     canvas = Image.new("RGB", (width * 4 + gap * 3, height + 22), (255, 255, 255))
@@ -144,7 +156,7 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
     rng = np.random.default_rng(int(cfg["random_seed"]))
-    out = ensure_dir(cfg["output_dir"] / "figures" / "roi_panels_4")
+    out = figure_dir(cfg, "roi_panels_4")
     table_dir = ensure_dir(cfg["output_dir"] / "roi_panels_4")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     colors = cfg["class_colors"]

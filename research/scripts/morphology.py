@@ -19,7 +19,8 @@ from shapely.geometry import Polygon
 from skimage.color import rgb2hed
 from skimage.draw import polygon as draw_polygon
 
-from phase5a_common import class_name, ensure_dir, load_config, load_json, prediction_paths
+from phase5a_common import figure_dir, class_name, ensure_dir, load_config, load_json, prediction_paths
+from viz_palette import style_violin_and_box
 
 
 METRICS = [
@@ -117,21 +118,24 @@ def summarize(values):
     }
 
 
-def plot_metric(rows, metric, out_path, ylabel):
+def plot_metric(rows, metric, out_path, ylabel, palette=None):
     classes = ["Connective", "Inflammatory", "Neoplastic"]
+    names = []
     data = []
     labels = []
     for name in classes:
         vals = [row[metric] for row in rows if row["class"] == name and np.isfinite(row[metric])]
         if vals:
             data.append(vals)
+            names.append(name)
             labels.append(f"{name}\n(n={len(vals)})")
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.4), constrained_layout=True)
-    axes[0].violinplot(data, showmedians=True, showextrema=False)
+    violin = axes[0].violinplot(data, showmedians=True, showextrema=False)
     axes[0].set_xticks(range(1, len(labels) + 1), labels)
     axes[0].set_ylabel(ylabel)
     axes[0].set_title(f"{ylabel}: violin plot")
-    axes[1].boxplot(data, tick_labels=labels, showfliers=False)
+    box = axes[1].boxplot(data, tick_labels=labels, showfliers=False, patch_artist=palette is not None)
+    style_violin_and_box(violin, box, names, palette)
     axes[1].set_ylabel(ylabel)
     axes[1].set_title(f"{ylabel}: boxplot, outliers hidden")
     fig.suptitle("Exploratory measurements from one slide; nuclei are not independent replicates")
@@ -145,7 +149,7 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
     out = ensure_dir(cfg["output_dir"] / "morphology")
-    fig_dir = ensure_dir(cfg["output_dir"] / "figures" / "morphology")
+    fig_dir = figure_dir(cfg, "morphology")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     slide = openslide.OpenSlide(str(cfg["slide_path"]))
     mpp = float(slide.properties["openslide.mpp-x"])
@@ -207,7 +211,7 @@ def main() -> None:
         "hematoxylin_std": "Hematoxylin OD variation",
     }
     for metric, ylabel in labels.items():
-        plot_metric(valid_rows, metric, fig_dir / f"{metric}.png", ylabel)
+        plot_metric(valid_rows, metric, fig_dir / f"{metric}.png", ylabel, cfg["palette"])
 
     summary["color_deconvolution"] = (
         "Hematoxylin optical density was estimated with skimage.color.rgb2hed, "

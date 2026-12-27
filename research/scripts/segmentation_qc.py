@@ -14,15 +14,16 @@ from PIL import Image, ImageDraw
 from shapely.geometry import Polygon
 
 from phase5a_common import (
+    figure_dir,
     add_title,
     class_name,
     draw_scale_bar,
-    ensure_dir,
     load_config,
     load_json,
     prediction_paths,
     um_to_px,
 )
+from viz_palette import draw_class_contour
 
 
 def contour_metrics(cell, mpp):
@@ -46,17 +47,16 @@ def contour_metrics(cell, mpp):
     }
 
 
-def render_example(slide, cell, mpp, color, crop_um=64.0):
+def render_example(slide, cell, mpp, color, crop_um=64.0, palette=None):
     crop_px = um_to_px(crop_um, mpp)
     cx, cy = cell["centroid"]
     x = min(max(0, int(cx - crop_px / 2)), slide.dimensions[0] - crop_px)
     y = min(max(0, int(cy - crop_px / 2)), slide.dimensions[1] - crop_px)
     image = slide.read_region((x, y), 0, (crop_px, crop_px)).convert("RGB")
     outlined = image.copy()
-    draw = ImageDraw.Draw(outlined)
+    draw = ImageDraw.Draw(outlined, "RGBA")
     contour = [(pt[0] - x, pt[1] - y) for pt in cell["contour"]]
-    if len(contour) >= 3:
-        draw.line(contour + [contour[0]], fill=color, width=2)
+    draw_class_contour(draw, contour, color, width=2, palette=palette)
     canvas = Image.new("RGB", (crop_px * 2 + 8, crop_px), (255, 255, 255))
     canvas.paste(image, (0, 0))
     canvas.paste(outlined, (crop_px + 8, 0))
@@ -69,7 +69,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args()
     cfg = load_config(args.config)
-    out = ensure_dir(cfg["output_dir"] / "figures" / "qc")
+    out = figure_dir(cfg, "qc")
     cells = load_json(prediction_paths(cfg)["cells_json"])["cells"]
     colors = cfg["class_colors"]
     slide = openslide.OpenSlide(str(cfg["slide_path"]))
@@ -122,7 +122,7 @@ def main() -> None:
         if not items:
             continue
         example = items[0]["cell"]
-        panel = render_example(slide, example, mpp, colors[class_name(example["type"])])
+        panel = render_example(slide, example, mpp, colors[class_name(example["type"])], palette=cfg["palette"])
         panel = add_title(
             panel,
             name.replace("_", " "),
@@ -134,7 +134,7 @@ def main() -> None:
     invalid_sheet = []
     for item in flags["invalid_self_intersecting_or_empty"][:6]:
         invalid_sheet.append(
-            render_example(slide, item["cell"], mpp, colors[item["class"]])
+            render_example(slide, item["cell"], mpp, colors[item["class"]], palette=cfg["palette"])
         )
     if invalid_sheet:
         w, h = invalid_sheet[0].size

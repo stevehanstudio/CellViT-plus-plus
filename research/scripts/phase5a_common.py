@@ -11,6 +11,8 @@ import numpy as np
 import yaml
 from PIL import Image, ImageDraw, ImageFont
 
+from viz_palette import DEFAULT_PALETTE_PATH, ClassColors, draw_class_marker, load_palette, palette_of, parse_color
+
 TYPE_MAP = {
     1: "Neoplastic",
     2: "Inflammatory",
@@ -44,10 +46,31 @@ def load_config(config_path: Path | None = None) -> dict[str, Any]:
     cfg["slide_path"] = (root / cfg["slide_path"]).resolve()
     cfg["prediction_dir"] = (root / cfg["prediction_dir"]).resolve()
     cfg["output_dir"] = (root / cfg["output_dir"]).resolve()
-    cfg["class_colors"] = {
-        name: tuple(int(v) for v in rgb) for name, rgb in cfg["class_colors"].items()
-    }
+    legacy = ClassColors({name: parse_color(rgb) for name, rgb in cfg["class_colors"].items()})
+    cfg["legacy_class_colors"] = legacy
+    vis = cfg.get("visualization") or {}
+    mode = vis.get("palette", "accessible")
+    if mode == "legacy":
+        cfg["palette"] = None
+        cfg["class_colors"] = legacy
+        cfg["figures_dir"] = cfg["output_dir"] / "figures"
+    elif mode == "accessible":
+        palette_path = root / vis.get("palette_path", DEFAULT_PALETTE_PATH)
+        palette = load_palette(palette_path, vis.get("overrides"))
+        missing = [name for name in CLASS_ORDER if name not in palette.classes]
+        if missing:
+            raise ValueError(f"Palette is missing classes: {missing}")
+        cfg["palette"] = palette
+        cfg["class_colors"] = palette.colors
+        # Accessible output is kept apart so previously generated figures remain.
+        cfg["figures_dir"] = cfg["output_dir"] / "figures" / vis.get("accessible_subdir", "accessible")
+    else:
+        raise ValueError(f"Unknown visualization.palette {mode!r}; use 'accessible' or 'legacy'")
     return cfg
+
+
+def figure_dir(cfg: dict[str, Any], name: str) -> Path:
+    return ensure_dir(cfg["figures_dir"] / name)
 
 
 def prediction_paths(cfg: dict[str, Any]) -> dict[str, Path]:
@@ -138,13 +161,18 @@ def overlay_legend(
     x, y = origin
     total = sum(counts.values()) or 1
     rows = [name for name in CLASS_ORDER if counts.get(name, 0) > 0]
-    box_h = 18 * len(rows) + 12
-    box_w = 250
-    draw.rectangle([x, y, x + box_w, y + box_h], fill=(255, 255, 255, 210))
+    palette = palette_of(colors)
+    step = 18 if palette is None else 22
+    box_h = step * len(rows) + 12
+    box_w = 250 if palette is None else 260
+    draw.rectangle([x, y, x + box_w, y + box_h], fill=(255, 255, 255, 210 if palette is None else 235))
     for i, name in enumerate(rows):
-        yy = y + 8 + i * 18
+        yy = y + 8 + i * step
         color = colors[name]
-        draw.rectangle([x + 8, yy, x + 22, yy + 12], fill=color + (255,))
+        if palette is None:
+            draw.rectangle([x + 8, yy, x + 22, yy + 12], fill=color + (255,))
+        else:
+            draw_class_marker(draw, x + 15, yy + 7, name, colors, size=12)
         n = counts.get(name, 0)
         draw.text(
             (x + 28, yy - 2),

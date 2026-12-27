@@ -13,11 +13,11 @@ import openslide
 from PIL import Image, ImageDraw
 
 from phase5a_common import (
+    figure_dir,
     CLASS_ORDER,
     add_title,
     class_name,
     draw_scale_bar,
-    ensure_dir,
     load_config,
     load_json,
     overlay_legend,
@@ -25,11 +25,24 @@ from phase5a_common import (
     tissue_mask_from_rgb,
     um_to_px,
 )
+from viz_palette import draw_class_marker, draw_marker, ordered_cells, palette_of
 
 
 def scatter_nuclei(base: Image.Image, cells: list[dict], downsample: float, colors, radius: int) -> Image.Image:
     canvas = base.copy()
     draw = ImageDraw.Draw(canvas, "RGBA")
+    palette = palette_of(colors)
+    if palette is not None:
+        for cell in ordered_cells(cells, colors, lambda c: class_name(c["type"])):
+            name = class_name(cell["type"])
+            style = palette.classes[name]
+            x = cell["centroid"][0] / downsample
+            y = cell["centroid"][1] / downsample
+            if style["halo_color"] is not None:
+                draw_class_marker(draw, x, y, name, colors, size=style["size_px"])
+            else:
+                draw_marker(draw, x, y, style["marker"], style["size_px"], colors[name] + (int(255 * style["alpha"]),))
+        return canvas
     for cell in cells:
         x = cell["centroid"][0] / downsample
         y = cell["centroid"][1] / downsample
@@ -48,6 +61,7 @@ def density_image(
     title: str,
     subtitle: str,
     out_path: Path,
+    colormap: str | None = None,
 ) -> dict:
     bin_px = max(1, int(round(bin_um / mpp_level)))
     h, w = mask.shape
@@ -78,6 +92,10 @@ def density_image(
     finite = density[np.isfinite(density)]
     vmax = float(np.percentile(finite, 99)) if finite.size else 1.0
     vmax = max(vmax, 1.0)
+    if colormap is not None:
+        from matplotlib import colormaps
+
+        cmap_rgb = (colormaps[colormap](np.linspace(0, 1, 256))[:, :3] * 255).astype(np.uint8)
     heat = np.zeros((h, w, 3), dtype=np.uint8)
     heat[:] = 245
     for iy in range(n_y):
@@ -88,11 +106,14 @@ def density_image(
                 heat[y0:y1, x0:x1] = (235, 235, 235)
                 continue
             t = min(1.0, density[iy, ix] / vmax)
-            heat[y0:y1, x0:x1] = (
-                int(255 * t),
-                int(80 + 80 * (1 - t)),
-                int(255 * (1 - t)),
-            )
+            if colormap is None:
+                heat[y0:y1, x0:x1] = (
+                    int(255 * t),
+                    int(80 + 80 * (1 - t)),
+                    int(255 * (1 - t)),
+                )
+            else:
+                heat[y0:y1, x0:x1] = cmap_rgb[int(round(255 * t))]
             heat[y0:y1, x0:x1][~mask[y0:y1, x0:x1]] = (245, 245, 245)
     image = Image.fromarray(heat, mode="RGB")
     draw_scale_bar(image, mpp_level, 1000.0)
@@ -115,7 +136,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args()
     cfg = load_config(args.config)
-    out = ensure_dir(cfg["output_dir"] / "figures" / "whole_slide")
+    out = figure_dir(cfg, "whole_slide")
     paths = prediction_paths(cfg)
     cells = load_json(paths["cells_json"])["cells"]
     counts = Counter(class_name(cell["type"]) for cell in cells)
@@ -164,6 +185,7 @@ def main() -> None:
         )
         panel.save(out / f"C_{name.lower()}_map.png")
 
+    colormap = cfg["palette"].density.get("colormap", "cividis") if cfg["palette"] is not None else None
     density_stats = {
         "all": density_image(
             mask,
@@ -175,6 +197,7 @@ def main() -> None:
             "D. Total nuclear density",
             f"Bin size {cfg['density_bin_um']:.0f} µm. Density is nuclei per mm² of tissue inside each bin.",
             out / "D_total_density.png",
+            colormap,
         ),
         "inflammatory": density_image(
             mask,
@@ -186,6 +209,7 @@ def main() -> None:
             "E. Inflammatory-cell density",
             f"Bin size {cfg['density_bin_um']:.0f} µm. Bins with <50% tissue are excluded.",
             out / "E_inflammatory_density.png",
+            colormap,
         ),
     }
 

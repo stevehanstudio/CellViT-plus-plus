@@ -36,6 +36,37 @@ Preferred display colors used by the converted files:
 | Epithelial | orange | orange `[255, 159, 68]` |
 | Dead | gray | yellow `[254, 255, 0]` |
 
+## Optional accessible colors
+
+The accessible palette is optional in QuPath. The default export keeps the
+Phase 5A colors above.
+
+| Class | Accessible color |
+|---|---|
+| Connective | `#0072B2` |
+| Inflammatory | `#E69F00` |
+| Neoplastic | `#CC79A7` |
+| Epithelial | `#56B4E9` |
+| Dead | `#555555` |
+
+To recolor detections that are already imported, run
+`research/qupath/apply_accessible_colors.groovy`. Pass
+`research/qupath/accessible_colors.json` or the generated
+`figures/accessible/qupath_colors.json` as the first argument to use a
+custom mapping.
+
+To export separate GeoJSON files with these colors:
+
+```bash
+python research/scripts/convert_qupath.py --accessible
+```
+
+Those files are written to
+`research/outputs/phase5a_jp2k33003/qupath/accessible/`.
+
+QuPath draws every centroid with the same marker shape. Use
+`set_class_visibility.groovy` to inspect one class at a time.
+
 ## Open the slide
 
 1. Start QuPath: `/opt/QuPath/bin/QuPath`
