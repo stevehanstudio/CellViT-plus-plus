@@ -1,0 +1,26 @@
+# Phase 5A example-slide visualization and morphology QC.
+# Paths are relative to the repository root unless noted otherwise.
+
+slide_path: test_database/x40_svs/JP2K-33003-2.svs
+prediction_dir: test-results/x_40/gb10-research-validation
+slide_stem: JP2K-33003-2
+output_dir: research/outputs/phase5a_jp2k33003
+
+random_seed: 20261226
+
+# Preferred display colors. Original CellViT++ GeoJSON uses a different
+# inflammatory/connective mapping; see research/README.md.
+class_colors:
+  Neoplastic: [220, 40, 40]
+  Inflammatory: [40, 90, 210]
+  Connective: [40, 160, 70]
+  Epithelial: [240, 140, 40]
+  Dead: [120, 120, 120]
+
+density_bin_um: 250.0
+tissue_mask_level: 2
+roi_context_um: 1000.0
+roi_detail_um: 250.0
+gallery_crop_um: 48.0
+n_connective_gallery: 36
+n_inflammatory_gallery: 36
