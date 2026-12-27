@@ -24,3 +24,10 @@ roi_detail_um: 250.0
 gallery_crop_um: 48.0
 n_connective_gallery: 36
 n_inflammatory_gallery: 36
+
+# Extended Phase 5A review settings.
+roi_panel_um: 250.0
+neoplastic_close_um: 48.0
+neoplastic_wide_um: 120.0
+# Approximate QuPath cursor coordinates reported during visual review.
+qupath_cursor_um: [5260.0, 2605.0]

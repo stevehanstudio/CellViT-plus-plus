@@ -2,6 +2,8 @@
 
 Installed QuPath used for this phase: `/opt/QuPath` (QuPath v0.7.0).
 
+These instructions assume the original H&E slide is already open.
+
 ## Why conversion is required
 
 CellViT++ writes one GeoJSON Feature per predicted class. Detection files use
@@ -11,15 +13,16 @@ segmentation `MultiPolygon` file failed to import in this QuPath build
 because of geometry precision/validity errors. Converted files are therefore
 required for interactive review of individual nuclei.
 
-Use the converted files instead:
+Use the converted files:
 
 - `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_polygons.geojson`
+- `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_centroids.geojson`
 - `research/outputs/phase5a_jp2k33003/qupath/rois.geojson`
+- `research/outputs/phase5a_jp2k33003/qupath/histology_rois.geojson`
 
-Import the polygon file as the nuclear objects. Do not also import
-`cellvit_nuclei_centroids.geojson` unless you intentionally want a second
-copy of every nucleus. Centroids can be inspected from each polygon
-detection.
+Import polygons for contour and classification review. Import centroids only
+when you want a centroid-only view. Do not import both files at the same time
+unless you intentionally want duplicate objects.
 
 ## Color mapping
 
@@ -33,18 +36,89 @@ Preferred display colors used by the converted files:
 | Epithelial | orange | orange `[255, 159, 68]` |
 | Dead | gray | yellow `[254, 255, 0]` |
 
-## Open the slide and import predictions
+## Open the slide
 
 1. Start QuPath: `/opt/QuPath/bin/QuPath`
-2. Open `test_database/x40_svs/JP2K-33003-2.svs`.
+2. Open `test_database/x40_svs/JP2K-33003-2.svs` if it is not already open.
 3. Confirm the image is brightfield and that the pixel size is about
    `0.2498 µm`.
-4. Open `Automate -> Script editor`.
-5. Open `research/qupath/import_cellvit_detections.groovy`.
-6. Run the script with arguments pointing to the converted polygon GeoJSON
-   and, optionally, `rois.geojson`.
-7. Alternatively use `File -> Import objects from file` and choose the
+4. Press `D` and `A` as needed so you can first review H&E alone.
+
+## Suggested review order in the GUI
+
+The original H&E can be examined first, then overlays can be added without
+changing the slide or the original CellViT++ files.
+
+1. **H&E alone.** Press `D` until detections are hidden. Press `A` until
+   annotations are hidden. Pan and zoom through muscle, vessels, edges and
+   folds with no overlay.
+2. **Detection centroids.** Run `import_cellvit_centroids.groovy` with
+   `cellvit_nuclei_centroids.geojson`. Set the display mode to centroids.
+   Press `D` to toggle the centroid layer.
+3. **Nuclear contours and classifications.** Run
+   `import_cellvit_detections.groovy` with `cellvit_nuclei_polygons.geojson`.
+   Leave fill off so chromatin remains visible. Class colors show the
+   predicted labels.
+4. **One class at a time.** Run `set_class_visibility.groovy` with
+   `Connective`, then `Inflammatory`, then `Neoplastic`, then `ALL`.
+5. **Return to H&E.** Press `D` to hide detections again.
+
+Import polygons **or** centroids. Importing both at once duplicates every
+nucleus.
+
+## Import contours and classifications
+
+1. Open `Automate -> Script editor`.
+2. Open `research/qupath/import_cellvit_detections.groovy`.
+3. Run the script with:
+   - `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_polygons.geojson`
+   - optionally `research/outputs/phase5a_jp2k33003/qupath/rois.geojson`
+4. Alternatively use `File -> Import objects from file` and choose the
    converted polygon GeoJSON.
+
+The polygon detections carry class names and `type_prob`.
+
+## Import centroids only
+
+1. Run `research/qupath/import_cellvit_centroids.groovy` with
+   `cellvit_nuclei_centroids.geojson`.
+2. This replaces existing detections. Re-import the polygon file afterwards
+   if you want contours again.
+
+## Toggle overlays, colors, opacity and classes
+
+- `D`: show or hide detections.
+- `A`: show or hide annotations, including ROI rectangles.
+- `F`: fill detections. Leave fill off to keep nuclear chromatin visible.
+- Detection display modes include boundaries, centroids, and nuclei.
+  Boundaries show contours. Centroids show detection points. Use
+  `View -> Cell display` or the detection-display toolbar control to switch.
+- Overlay opacity is the toolbar opacity slider. Lower opacity keeps the
+  H&E visible under the outlines.
+- Outline thickness follows the current QuPath detection-display settings.
+  Thin outlines are preferred so nuclear morphology remains readable.
+- To inspect one class, run
+  `research/qupath/set_class_visibility.groovy` with `Connective`,
+  `Inflammatory`, `Neoplastic`, or `ALL`. In the GUI, the Annotations or
+  hierarchy class list can also hide a class.
+- Class colors can be changed in the QuPath class list by selecting a class
+  and editing its color. The imported files already use the preferred
+  Phase 5A colors: Connective green, Inflammatory blue, Neoplastic red.
+- Click a nucleus to read classification, centroid and `type_prob`.
+  Converted polygons store those measurements. Converted centroids store
+  classification and coordinates.
+
+## Navigate to review regions
+
+- Double-click an ROI annotation from `rois.geojson` or
+  `histology_rois.geojson`.
+- Or enter coordinates from
+  `research/outputs/phase5a_jp2k33003/roi_summary.csv` or
+  `research/outputs/phase5a_jp2k33003/roi_panels_4/histology_roi_summary.csv`.
+- The approximate QuPath cursor neighborhood used in this phase is
+  `x = 5260 µm`, `y = 2605 µm`, which converts to about
+  `(21057, 10428)` full-resolution pixels at 0.2498 µm/px. These are
+  cursor coordinates, not necessarily the screenshot center.
 
 Command-line import test:
 
@@ -59,21 +133,9 @@ Command-line import test:
 The command-line runner does not save a project unless `--save` is used
 with a project.
 
-## Display controls
-
-- Press `D` to show or hide detections.
-- Press `A` to show or hide annotations, including ROI rectangles.
-- Press `F` to fill detections, or leave them as outlines.
-- Use the brightness/contrast or opacity controls if the overlay is too
-  strong.
-- In the Annotations or Hierarchy view, select a class name to inspect or
-  hide that predicted class.
-- Double-click an ROI annotation, or use the ROI centroid coordinates from
-  `roi_summary.csv`, to navigate to a region.
-- Click an individual nucleus to read its classification and measurements.
-
 ## Coordinate system
 
 Converted coordinates are full-resolution pixels with origin at the
 top-left of the SVS image. This matches CellViT++ JSON centroids and
-contours and QuPath's default image coordinate system.
+contours and QuPath's default image coordinate system. QuPath cursor
+readouts in micrometers convert to pixels by dividing by 0.2498.

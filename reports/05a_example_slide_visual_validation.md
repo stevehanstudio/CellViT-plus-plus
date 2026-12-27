@@ -1,31 +1,42 @@
-# Phase 5A: Example-slide visual validation and biological exploration
+# Phase 5A: Example-slide visual and quantitative validation
 
-This report documents an exploratory review of CellViT++ predictions on the
-example whole-slide image `JP2K-33003-2.svs`. The goal is to learn how to
-read H&E tissue morphology and to understand what the model is detecting.
+This report documents visual and quantitative validation of CellViT++
+predictions on the public example slide `JP2K-33003-2.svs`. The work uses
+the existing validated inference results. Inference was not rerun.
 
 Predictions are computational labels. They are not a diagnosis. Nuclei from
-one slide are not independent biological replicates.
+one slide are not independent biological replicates. Detection quality,
+segmentation quality, and classification validity are treated separately
+throughout.
 
 Generated figures and derived tables live in
 `research/outputs/phase5a_jp2k33003/`. That directory is gitignored.
 
-## 1. Slide provenance
+## 1. Repository, environment and existing inference
 
-### 1.1 Files used
-
-| Item | Path |
+| Item | Value |
 | --- | --- |
+| Repository | `~/Projects/Bioinformatics/CellViT-plus-plus` |
+| Branch | `gb10-research` |
+| Environment | existing `cellvit` |
 | Slide | `test_database/x40_svs/JP2K-33003-2.svs` |
-| Slide SHA-256 | `1a13cef86b55b51127cebd94a1f6069f7de494c98e3e708640d1ce7181d9e3fd` |
-| Detection JSON | `test-results/x_40/gb10-research-validation/JP2K-33003-2_cell_detection.json` |
-| Segmentation JSON | `test-results/x_40/gb10-research-validation/JP2K-33003-2_cells.json` |
-| Detection GeoJSON | `test-results/x_40/gb10-research-validation/JP2K-33003-2_cell_detection.geojson` |
-| Segmentation GeoJSON | `test-results/x_40/gb10-research-validation/JP2K-33003-2_cells.geojson` |
-| Graph embeddings | `test-results/x_40/gb10-research-validation/JP2K-33003-2_cells.pt` |
+| Prediction directory | `test-results/x_40/gb10-research-validation/` |
+| Checkpoint | `checkpoints/CellViT-SAM-H-x40-AMP.pth` |
 
-Inference was not rerun for this phase. The previously validated counts were
-confirmed:
+Published upstream pull requests and the `main`, `arm64-support`, and
+`fix-ray-scheduling` branches were left unchanged.
+
+Required prediction files were present:
+
+| File | Role |
+| --- | --- |
+| `JP2K-33003-2_cell_detection.json` | Detection centroids and classes |
+| `JP2K-33003-2_cells.json` | Segmentation contours, `type_prob`, `cell_status` |
+| `JP2K-33003-2_cell_detection.geojson` | Grouped MultiPoint GeoJSON |
+| `JP2K-33003-2_cells.geojson` | Grouped MultiPolygon GeoJSON |
+| `JP2K-33003-2_cells.pt` | Graph with 1,280-dimensional embeddings |
+
+Confirmed baseline:
 
 | Quantity | Value |
 | --- | --- |
@@ -37,7 +48,24 @@ confirmed:
 | Dead | 0 |
 | Embedding shape | 37,933 × 1,280 |
 
-### 1.2 Verified embedded metadata
+Coordinate alignment checks:
+
+- Detection and segmentation centroids match exactly (maximum absolute
+  difference 0).
+- Graph `positions` match segmentation centroids exactly.
+- Every graph embedding row is finite and non-zero.
+- All centroids lie inside the 32,671 × 47,076 slide.
+- Inference metadata records `base_mpp` 0.2498, matching OpenSlide
+  `openslide.mpp-x` / `mpp-y`.
+
+The approximate QuPath cursor coordinates `x = 5260 µm`, `y = 2605 µm`
+convert to `(21056.85, 10428.34)` full-resolution pixels and lie inside the
+slide. Those values are cursor coordinates, not necessarily the screenshot
+center. HROI-11 is a 250 µm window containing that point.
+
+## 2. Slide provenance
+
+### 2.1 Verified embedded metadata
 
 These values were read from the SVS file with OpenSlide.
 
@@ -48,69 +76,38 @@ These values were read from the SVS file with OpenSlide.
 | Pyramid levels | 3; downsamples 1, 4.000, 16.004 | OpenSlide |
 | Objective power | 40× | `openslide.objective-power` / `aperio.AppMag` |
 | Microns per pixel | 0.2498 µm | `openslide.mpp-x` and `openslide.mpp-y` |
-| Compression / format | Aperio SVS; JPEG 2000 | Aperio `ImageDescription` and public catalogs |
+| Compression / format | Aperio SVS; JPEG 2000 | Aperio `ImageDescription` |
 | Scanner identifier | ScanScope ID `SS1283` | `aperio.ScanScope ID` |
 | ICC profile name | `ScanScope v1` | `aperio.ICC Profile` |
 | Scan date / time | 07/16/09, 21:59:00 | `aperio.Date`, `aperio.Time` |
 | Title string | `univ missouri 07.15.09` | `aperio.Title` |
 | Filename / ImageID | 6811 | `aperio.Filename`, `aperio.ImageID` |
 | Associated images | label, macro, thumbnail | OpenSlide |
+| Slide SHA-256 | `1a13cef86b55b51127cebd94a1f6069f7de494c98e3e708640d1ce7181d9e3fd` | Local hash |
 
-The Aperio `ImageDescription` also records JPEG 2000 quality, stripe width,
-original scan dimensions 34,000 × 47,176, and a left/top origin. Those fields
-describe the scan, not the tissue diagnosis.
+### 2.2 Catalog information and missing fields
 
-### 1.3 Label and macro observations
+Public OpenSlide catalogs describe this file as heart tissue. histolab
+labels the same OpenSlide heart slide as H&E. Those statements are catalog
+evidence. They are not present as an organ or stain tag inside the SVS
+properties.
 
-These are observations from the associated images, not a diagnosis.
-
-- The label image shows handwritten or printed text that appears to read
-  `SNOWGOAT`, `227-2B`, and a circled `25`.
-- The macro image shows two tissue pieces on one slide.
-- The whole-slide thumbnail shows two eosinophilic tissue sections with
-  elongated clefts, relatively uniform pink extracellular material, and no
-  obvious glandular architecture at overview scale.
-
-### 1.4 Public catalog information
-
-The official OpenSlide Aperio testdata page timed out during this session.
-The same catalog description was recovered from a public Hugging Face mirror
-of the OpenSlide testdata and from histolab documentation that redistributes
-the OpenSlide file.
-
-| Claim | Status | Reference |
-| --- | --- | --- |
-| Organ / tissue type: heart | Public catalog description, not present in SVS metadata | [Hugging Face OpenSlide mirror README](https://huggingface.co/datasets/neurodeskorg/webapps/raw/main/openslide/README.md); [histolab `heart_tissue()`](https://histolab.readthedocs.io/en/latest/api/data.html) |
-| Brightfield | Public catalog description | Same as above |
-| JPEG 2000, YCbCr | Public catalog description; consistent with Aperio compression type 33003 | Same as above; [OpenSlide Aperio format notes](https://openslide.org/formats/aperio/) |
-| Staining: H&E | Stated by histolab for this OpenSlide heart slide; not stated in the SVS properties | [histolab data module](https://histolab.readthedocs.io/en/latest/api/data.html) |
-| Magnification 40× | Embedded metadata and [pathology.network slide record](https://the.pathology.network/view.aspx?View=%2FSupported+Formats%2FOpenSlide%2FAperio%2FJP2K-33003-2.svs&global=%2FSupported+Formats%2FOpenSlide%2FAperio) |
-| Pixel dimensions 32,671 × 47,076 | Embedded metadata and pathology.network | Same |
-| License | Free to use and distribute, with or without modification | Local `test_database/x40_svs/LICENSE`; OpenSlide testdata source URL listed there |
-| Official download location | `https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/` | OpenSlide testdata; local LICENSE |
-
-### 1.5 Information that is unavailable
-
-The following were **not** found in embedded metadata or in the public
-catalog pages consulted for this slide:
+Not found in embedded metadata or the catalog pages consulted:
 
 - Species
 - Disease or diagnosis
 - Normal versus pathological tissue
-- Patient or animal identifiers beyond the label text noted above
-- Scanner model beyond the ScanScope ID `SS1283` and ICC profile name
+- Patient or animal identifiers beyond the label text
 - An explicit stain statement inside the SVS file itself
 
-A diagnosis must not be inferred from CellViT++ class counts. Heart-tissue
-wording comes from public OpenSlide catalogs, not from a pathology report.
+A diagnosis must not be inferred from CellViT++ class counts.
 
-The pink-and-purple appearance of the sections is consistent with H&E, and
-histolab labels the slide as H&E. That is supporting catalog evidence, not
-an embedded stain tag.
+The macro image shows two tissue pieces. The overview is dominated by pink
+tissue with scattered dark nuclei and elongated clefts.
 
-## 2. Methods
+## 3. Methods
 
-### 2.1 What CellViT++ is detecting
+### 3.1 What CellViT++ is detecting
 
 CellViT++ segments nuclei and assigns each nucleus a PanNuke class:
 Neoplastic, Inflammatory, Connective, Dead, or Epithelial
@@ -119,26 +116,16 @@ Neoplastic, Inflammatory, Connective, Dead, or Epithelial
 [Gamper et al., PanNuke](https://arxiv.org/abs/2003.10778)).
 
 The model looks at nuclear appearance and local context. It does not output
-a tissue diagnosis, a species, or a certainty that a predicted neoplastic
-cell is malignant.
+a tissue diagnosis or a certainty that a predicted neoplastic cell is
+malignant.
 
-### 2.2 Meaning of `type_prob`
-
-The segmentation JSON stores `type_prob`. The detection JSON does not.
+### 3.2 Meaning of `type_prob`
 
 In `cellvit/inference/postprocessing_cupy.py`, `_get_instance_type` assigns
 the instance type by majority vote of the type-map pixels inside the
 instance mask. `type_prob` is the fraction of those mask pixels that carry
-the winning class:
-
-```text
-type_prob = type_dict[inst_type] / (sum(inst_map_local) + 1e-6)
-```
-
-The source comments call this a probability. Computationally it is a
-within-mask vote fraction. It is not a calibrated diagnostic probability.
-
-On this slide:
+the winning class. It is a within-mask vote fraction, not a calibrated
+diagnostic probability.
 
 | Class | n | min | median | max | n < 0.5 | n < 0.7 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -147,54 +134,30 @@ On this slide:
 | Inflammatory | 3,563 | 0.015 | 0.983 | 1.000 | 81 | 256 |
 | Neoplastic | 37 | 0.232 | 0.935 | 1.000 | 1 | 4 |
 
-Galleries include both high- and low-scoring examples for connective and
-inflammatory nuclei. All 37 neoplastic predictions are shown.
+### 3.3 Color scheme
 
-### 2.3 Color scheme
-
-Figures and converted QuPath files use the preferred Phase 5A colors:
-
-| Class | Preferred color | Original CellViT++ GeoJSON color |
-| --- | --- | --- |
-| Connective | green `[40, 160, 70]` | blue `[35, 92, 236]` |
-| Inflammatory | blue `[40, 90, 210]` | green `[34, 221, 77]` |
-| Neoplastic | red `[220, 40, 40]` | red `[255, 0, 0]` |
-| Epithelial | orange `[240, 140, 40]` | orange `[255, 159, 68]` |
-| Dead | gray `[120, 120, 120]` | yellow `[254, 255, 0]` |
+| Class | Preferred color |
+| --- | --- |
+| Connective | green `[40, 160, 70]` |
+| Inflammatory | blue `[40, 90, 210]` |
+| Neoplastic | red `[220, 40, 40]` |
+| Epithelial | orange `[240, 140, 40]` |
+| Dead | gray `[120, 120, 120]` |
 
 Original CellViT++ GeoJSON colors were preserved only as a documented
-mapping. Converted files and figures use the preferred scheme so connective
-and inflammatory overlays remain visually distinct from the pink H&E
-background.
+mapping. Converted files and figures use the preferred scheme.
 
-### 2.4 Image reading and tissue mask
+### 3.4 Image reading, tissue mask and density
 
 Full-resolution WSI pixels were never loaded as one array. Overview figures
 used OpenSlide pyramid level 2. ROI, gallery, morphology, and QC crops used
 OpenSlide `read_region` at level 0.
 
-A tissue mask was built at level 2 by grayscale Otsu thresholding, followed
-by light morphological opening and closing. Background glass was excluded
-from density denominators.
+A tissue mask was built at level 2 by grayscale Otsu thresholding. Density
+used 250 µm bins. Measured tissue area on the level-2 mask: 27.305 mm².
+Mean total density among counted on-mask nuclei: 1,300 nuclei/mm² tissue.
 
-### 2.5 Density calculation
-
-- Spatial bin size: 250 µm
-- Units: nuclei per mm² of tissue inside each bin
-- A bin is displayed only if at least 50% of its pixels are tissue
-- Only nuclei whose level-2 centroid falls on the tissue mask are counted
-- Color scale saturates at the 99th percentile of valid-bin densities
-
-After this filter, 35,504 nuclei contributed to the total-density map.
-2,429 nuclei (2,172 connective, 257 inflammatory) had centroids off the
-level-2 tissue mask, mostly near tissue edges. Those nuclei remain in the
-whole-slide counts and overlays.
-
-Measured tissue area on the level-2 mask: 27.305 mm². Mean total density
-among counted on-mask nuclei: 1,300 nuclei/mm² tissue. Mean inflammatory
-density: 121 nuclei/mm² tissue.
-
-### 2.6 Morphology measurements
+### 3.5 Morphology and orientation
 
 For each valid nuclear contour:
 
@@ -202,135 +165,125 @@ For each valid nuclear contour:
 - Perimeter in µm = polygon length in px × MPP
 - Equivalent diameter = √(4 × area / π)
 - Circularity = 4πA / P²
-- Eccentricity from second moments of the contour vertices
+- Eccentricity, orientation, and major/minor axes from contour second
+  moments; axes are scaled so the equivalent ellipse has the same area as
+  the polygon
 - Solidity = area / convex-hull area
 - Aspect ratio = long side / short side of the axis-aligned bounding box
 
-Hematoxylin optical density was estimated with `skimage.color.rgb2hed`,
-which implements the Ruifrok–Johnston H&E stain matrix
-([Ruifrok and Johnston, 2001](https://doi.org/10.1023/A:1013999314539)).
-Values are relative optical-density units, not calibrated stain
-concentrations.
+Orientation is axial with 180-degree periodicity. Local fiber orientation
+was estimated from the structure tensor of the H&E grayscale crop. The
+fiber axis was taken as perpendicular to the dominant gradient. Alignment
+used the smallest axial difference and doubled-angle mean statistics.
 
-Invalid polygons were excluded from morphology calculations. Original
-predictions were not modified.
+Shape groups used for classification-pattern review:
 
-### 2.7 Reproducibility
+- Elongated: eccentricity ≥ 0.85
+- Rounded: eccentricity ≤ 0.55
+- Intermediate: otherwise
+
+Invalid polygons were excluded from primary morphology calculations.
+Original contours were preserved. Repair attempts used
+`shapely.geometry.Polygon.buffer(0)` and were stored separately.
+
+### 3.6 Reproducibility
 
 - Environment: existing `cellvit`
 - Random seed: `20261226`
 - Config: `research/configs/phase5a_jp2k33003.yaml`
-- Workflow: `python research/scripts/run_phase5a.py`
+- Initial workflow: `python research/scripts/run_phase5a.py`
+- Extended workflow: `python research/scripts/run_phase5a_complete.py`
+- Tests: `python -m unittest research.tests.test_phase5a`
 
-No additional packages were installed. `seaborn` was not required;
-matplotlib was used for plots.
+The extended workflow validates existing predictions and writes only the
+new review products. It does not rerun inference and does not regenerate
+the earlier Phase 5A overview figures.
 
-## 3. Whole-slide overview
+## 4. Classification limitations
 
-All overview figures use the same orientation as the SVS image: origin at
-the top-left, y increasing downward.
+### 4.1 Checkpoint configuration
 
-| Figure | Path |
+The checkpoint used for this slide records:
+
+| Field | Value |
 | --- | --- |
-| A. Original H&E | `research/outputs/phase5a_jp2k33003/figures/whole_slide/A_he_thumbnail.png` |
-| B. All nuclei by class | `research/outputs/phase5a_jp2k33003/figures/whole_slide/B_all_nuclei.png` |
-| C. Connective map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_connective_map.png` |
-| C. Inflammatory map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_inflammatory_map.png` |
-| C. Neoplastic map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_neoplastic_map.png` |
-| D. Total density | `research/outputs/phase5a_jp2k33003/figures/whole_slide/D_total_density.png` |
-| E. Inflammatory density | `research/outputs/phase5a_jp2k33003/figures/whole_slide/E_inflammatory_density.png` |
-| F. 37 neoplastic predictions | `research/outputs/phase5a_jp2k33003/figures/whole_slide/F_neoplastic_map.png` |
-| Tissue mask | `research/outputs/phase5a_jp2k33003/figures/whole_slide/tissue_mask_level2.png` |
+| Architecture | `CellViTSAM` |
+| Backbone | `SAM-H` |
+| Epoch | 129 |
+| Dataset | PanNuke |
+| Nuclei classes | 6, including background |
+| Tissue classes | 19 |
+| Mixed precision | true |
 
-### 3.1 Measured overview observations
+Nuclei type map:
 
-- The slide contains two tissue pieces.
-- Predicted connective nuclei are distributed throughout both pieces.
-- Predicted inflammatory nuclei are also widespread, with denser pockets
-  rather than a single uniform field.
-- The 37 neoplastic predictions are spatially clustered. ROI-01 contains
-  32 of them.
-- Density maps align with the two tissue pieces. Some boundary bins remain
-  cooler or hotter than neighboring interior bins because of residual
-  partial-tissue effects.
+| Index | Class |
+| --- | --- |
+| 0 | Background |
+| 1 | Neoplastic |
+| 2 | Inflammatory |
+| 3 | Connective |
+| 4 | Dead |
+| 5 | Epithelial |
 
-### 3.2 Histology teaching notes from the overview
+The 19 PanNuke tissue classes are Adrenal_gland, Bile-duct, Bladder,
+Breast, Cervix, Colon, Esophagus, HeadNeck, Kidney, Liver, Lung, Ovarian,
+Pancreatic, Prostate, Skin, Stomach, Testis, Thyroid, and Uterus. Heart is
+not among them.
 
-H&E uses two dyes. Hematoxylin stains nuclei blue-purple. Eosin stains
-cytoplasm and extracellular matrix pink. At overview scale, a reader first
-asks: How many tissue pieces are present? Is the architecture glandular,
-muscular, lymphoid, or mixed? Are there pale spaces, vessels, or tears?
+### 4.2 PanNuke labels versus cardiac cell populations
 
-On this slide the overview is dominated by pink tissue with scattered dark
-nuclei. That pattern is compatible with a solid, matrix-rich tissue. It is
-not, by itself, a diagnosis.
+PanNuke class names are broad training labels, not a cardiac cell atlas.
 
-## 4. Predicted cell-type composition
+| Biological population often discussed in heart H&E | Dedicated CellViT++ / PanNuke nuclear label? |
+| --- | --- |
+| Cardiomyocytes | No |
+| Endothelial cells | No |
+| Fibroblasts | No |
+| Smooth-muscle cells | No |
+| Pericytes | No |
+| Leukocytes | Only through the broad Inflammatory class |
+| Epithelial / mesothelial cells | Only through Epithelial or Neoplastic, which are not cardiac-specific |
 
-| Predicted class | Count | Percent |
-| --- | --- | --- |
-| Connective | 34,333 | 90.51% |
-| Inflammatory | 3,563 | 9.39% |
-| Neoplastic | 37 | 0.10% |
-| Epithelial | 0 | 0% |
-| Dead | 0 | 0% |
+A predicted **connective** nucleus is a nucleus that the model placed in
+the PanNuke connective class. It is not a confirmed fibroblast.
+A predicted **inflammatory** nucleus is a model call, not a leukocyte
+lineage assignment.
+A predicted **neoplastic** nucleus is a model call, not proof of
+malignancy.
 
-### 4.1 How to read these class names
+### 4.3 Why about 90.5% of detections are classified as connective
 
-PanNuke class names are broad training labels, not a complete cell atlas.
+The available evidence supports this statement: the model assigned 34,333
+of 37,933 nuclei to Connective. It does not prove that 90.51% of nuclei
+are fibroblasts.
 
-- A predicted **connective** nucleus is a nucleus that the model placed in
-  the PanNuke connective class. It is not automatically a fibroblast.
-  Endothelial, smooth-muscle, and other stromal nuclei can also be grouped
-  under connective labels depending on training data.
-- A predicted **inflammatory** nucleus is a model call for the PanNuke
-  inflammatory class, which includes several leukocyte types in the
-  original dataset. It is not a lineage assignment.
-- A predicted **neoplastic** nucleus is a model call. It is not proof of
-  malignancy.
-- **Epithelial** in PanNuke usually refers to non-neoplastic epithelial
-  nuclei, distinct from the neoplastic class.
-- **Dead** is a separate PanNuke class for nuclei with dead-cell
-  appearance in the training annotations.
+Plausible contributing factors, kept separate from proof:
 
-### 4.2 Plausible explanations, kept separate from proof
+- The sections are matrix-rich and contain many elongated nuclei lying
+  along pink fibers. Predicted connective nuclei have median eccentricity
+  0.850 and median major/minor axes 6.35 / 3.26 µm.
+- If the catalog heart-tissue description is accepted, cardiac-muscle and
+  interstitial nuclei would be expected to dominate a nuclear count. The
+  model has no cardiomyocyte label, so those nuclei must be placed in one
+  of the five PanNuke classes.
+- Endothelial and other vessel-associated nuclei also lack dedicated
+  labels.
+- The model was trained on PanNuke, which does not include heart as a
+  tissue class.
+- Zero epithelial calls are compatible with absent glandular epithelium,
+  but they are not proof that no epithelial or mesothelial nuclei exist.
 
-**Why 90.51% connective?**  
-The sections are matrix-rich and contain many elongated nuclei lying along
-pink fibers. That morphology is common among stromal and muscle-associated
-nuclei. If the catalog description of heart tissue is accepted, cardiac
-muscle and interstitial nuclei would also be expected to dominate a nuclear
-count. The available evidence supports “the model assigned most nuclei to
-the connective class.” It does not prove that 90.51% of nuclei are
-fibroblasts.
-
-**Why only 37 neoplastic predictions?**  
-The model found a small minority class, mostly in one spatial cluster. That
-can happen if true neoplastic nuclei are rare, if the tissue is not a
-tumor, or if the model is using the neoplastic label for a visually
-distinct minority population. Visual review of ROI-01 and the neoplastic
-gallery is required before any biological interpretation.
-
-**Why no epithelial predictions?**  
-Zero epithelial calls can occur if conventional epithelial structures are
-absent, if epithelial nuclei were assigned to another class, or if the
-section simply does not contain the epithelial patterns PanNuke learned.
-Catalog heart tissue would usually lack glands, but species and diagnosis
-remain unverified. Zero predictions are not proof that no epithelial cells
-exist on the slide.
-
-**Why no dead-cell predictions?**  
-The Dead class is uncommon in many PanNuke-trained models. Zero calls can
-mean that the model found no nuclei matching its dead-cell appearance, or
-that such nuclei are rare or poorly represented. This analysis did not
-perform an independent dead-cell annotation.
+Detection of a nucleus and classification of that nucleus are different
+questions. On this slide, many contours follow visible nuclear profiles.
+The class names remain limited by the training ontology.
 
 ## 5. QuPath visualization
 
-### 5.1 Installation and version
+### 5.1 Installation
 
 - Path: `/opt/QuPath`
-- Version: QuPath v0.7.0, build time 2026-03-22 13:28
+- Version: QuPath v0.7.0
 - Launch: `/opt/QuPath/bin/QuPath`
 
 ### 5.2 Original GeoJSON structure
@@ -343,65 +296,67 @@ CellViT++ does **not** export one object per nucleus.
 | Segmentation GeoJSON | 3 | `MultiPolygon` | `annotation` | 37 / 3,563 / 34,333 |
 
 Each feature is one predicted class. Coordinates are full-resolution pixels
-with origin at the top-left of the SVS image.
+with origin at the top-left of the SVS image. This grouped structure is not
+suitable for reviewing individual nuclei in QuPath.
 
-### 5.3 What was actually tested in QuPath 0.7.0
+### 5.3 Conversion and compatibility
 
-These results come from headless QuPath script runs, not from a full GUI
-click-through.
-
-| Test | Result |
-| --- | --- |
-| Original detection GeoJSON | Imported as 3 grouped `PathAnnotationObject` point sets |
-| Original segmentation GeoJSON | **Failed**: JTS `PrecisionReducer` error, “Reduction failed, possible invalid input” |
-| Converted polygon GeoJSON | Imported as 37,933 detections: Connective 34,333; Inflammatory 3,563; Neoplastic 37 |
-| Converted centroid points | Import; area 0, as expected for points |
-| ROI GeoJSON | Imported as 14 annotations |
-| Calibration after import | MPP 0.2498; image 32,671 × 47,076 |
-
-Converted files:
+The original prediction files were not modified. A separate conversion
+wrote individual detection objects:
 
 - `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_polygons.geojson`
 - `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_centroids.geojson`
 - `research/outputs/phase5a_jp2k33003/qupath/rois.geojson`
+- `research/outputs/phase5a_jp2k33003/qupath/histology_rois.geojson`
 
-Original prediction files were not overwritten.
+Converted polygons: 37,933 features, `objectType: detection`, with class
+name, color, `type_prob`, `centroid_x`, and `centroid_y`. Class counts
+match the baseline. Converted centroids preserve classification and
+coordinates.
 
-Import polygons **or** centroids, not both, unless a duplicate overlay is
-intentional.
+Previously tested in QuPath 0.7.0:
+
+| Test | Result |
+| --- | --- |
+| Original detection GeoJSON | Imported as 3 grouped annotation point sets |
+| Original segmentation GeoJSON | Failed: JTS `PrecisionReducer` error |
+| Converted polygon GeoJSON | Imported as 37,933 detections |
+| Converted centroid points | Import; area 0, as expected |
+| Calibration after import | MPP 0.2498; image 32,671 × 47,076 |
 
 ### 5.4 Step-by-step QuPath instructions
 
-1. Start QuPath: `/opt/QuPath/bin/QuPath`.
-2. Open `test_database/x40_svs/JP2K-33003-2.svs`.
-3. Confirm the image type is brightfield and the pixel size is about
-   0.2498 µm. If QuPath asks, set the image type to brightfield H&E.
-4. Import nuclear contours with one of these methods:
-   - `File -> Import objects from file` and choose
-     `research/outputs/phase5a_jp2k33003/qupath/cellvit_nuclei_polygons.geojson`
-   - Or `Automate -> Script editor`, open
-     `research/qupath/import_cellvit_detections.groovy`, and run it with
-     the polygon file and optional ROI file as script arguments.
-5. Optionally import
-   `research/outputs/phase5a_jp2k33003/qupath/rois.geojson` as
-   annotations.
+These steps assume the original H&E slide is already open.
+
+1. Confirm brightfield H&E and pixel size about 0.2498 µm.
+2. **H&E alone.** Press `D` until detections are hidden and `A` until
+   annotations are hidden. Review tissue without overlays.
+3. **Detection centroids.** `Automate -> Script editor`, open
+   `research/qupath/import_cellvit_centroids.groovy`, and run it with
+   `cellvit_nuclei_centroids.geojson`. Set the display mode to centroids.
+4. **Nuclear contours and classifications.** Run
+   `research/qupath/import_cellvit_detections.groovy` with
+   `cellvit_nuclei_polygons.geojson`. Optionally pass
+   `histology_rois.geojson` as the second argument. Leave fill off.
+5. **One class at a time.** Run
+   `research/qupath/set_class_visibility.groovy` with `Connective`,
+   `Inflammatory`, `Neoplastic`, then `ALL`.
 6. Toggle overlays:
    - `D` shows or hides detections
-   - `A` shows or hides annotations, including ROI rectangles
-   - `F` fills detections; leave fill off to keep outlines readable
-7. Show or hide classes from the hierarchy or annotations list by
-   selecting a class name. The converted files use Connective, Inflammatory,
-   and Neoplastic.
-8. Adjust opacity with the detection display / overlay opacity controls.
-   Use outline-only mode if fills obscure nuclear chromatin.
-9. Navigate to an ROI by double-clicking its annotation, or by entering the
-   `x`/`y` coordinates from
-   `research/outputs/phase5a_jp2k33003/roi_summary.csv`.
-10. Click an individual nucleus to inspect classification, centroid, and
-    measurements. Converted polygons store `type_prob`, `centroid_x`, and
-    `centroid_y`.
+   - `A` shows or hides annotations
+   - `F` fills detections; leave fill off
+   - Switch display mode among boundaries, centroids, and nuclei
+   - Use the overlay opacity slider to keep H&E visible under outlines
+   - Change a class color from the QuPath class list if needed
+7. Navigate by double-clicking an HROI annotation, or by entering
+   coordinates from
+   `research/outputs/phase5a_jp2k33003/roi_panels_4/histology_roi_summary.csv`.
+8. Click a nucleus to inspect classification, centroid, and `type_prob`.
 
-Command-line import used for validation:
+Import polygons or centroids, not both, unless a duplicate overlay is
+intentional.
+
+Command-line import used previously for validation:
 
 ```bash
 /opt/QuPath/bin/QuPath script \
@@ -411,247 +366,459 @@ Command-line import used for validation:
   research/qupath/import_cellvit_detections.groovy
 ```
 
-Coordinate mapping: converted objects use the same full-resolution pixel
-coordinates as CellViT++ JSON. QuPath reports MPP 0.2498 for this slide, so
-1,000 px ≈ 249.8 µm.
+Full instructions: `research/qupath/README.md`.
 
-## 6. Representative regions of interest
+## 6. Whole-slide overview
 
-Fourteen spatially separated ROIs were selected with seed `20261226`.
-Context fields are approximately 1 mm (4,003 px). Detail fields are
-approximately 250 µm (1,001 px).
+All overview figures use origin at the top-left, y increasing downward.
 
-CSV: `research/outputs/phase5a_jp2k33003/roi_summary.csv`  
-QuPath annotations: `research/outputs/phase5a_jp2k33003/qupath/rois.geojson`  
-Panels: `research/outputs/phase5a_jp2k33003/figures/rois/ROI-XX_context.png`
-and `ROI-XX_detail.png`
-
-| ROI | Reason | x, y | n nuclei | C / I / N | Invalid contours | Tissue fraction |
-| --- | --- | --- | --- | --- | --- | --- |
-| ROI-01 | predicted neoplastic cells | 14007, 14007 | 1269 | 1095 / 142 / 32 | 3 | 0.966 |
-| ROI-02 | predicted neoplastic cells | 22011, 8004 | 1181 | 1106 / 73 / 2 | 10 | 0.936 |
-| ROI-03 | predicted neoplastic cells | 14007, 26013 | 1432 | 1286 / 145 / 1 | 5 | 0.990 |
-| ROI-04 | inflammatory-rich tissue | 14007, 18009 | 532 | 438 / 94 / 0 | 3 | 0.335 |
-| ROI-05 | inflammatory-rich tissue | 2001, 32016 | 575 | 475 / 100 / 0 | 4 | 0.302 |
-| ROI-06 | predominantly connective tissue | 14007, 36018 | 1086 | 1052 / 34 / 0 | 6 | 0.980 |
-| ROI-07 | predominantly connective tissue | 18009, 22011 | 370 | 352 / 18 / 0 | 1 | 0.254 |
-| ROI-08 | mixed connective/inflammatory tissue | 22011, 20010 | 198 | 168 / 30 / 0 | 0 | 0.159 |
-| ROI-09 | high nuclear density | 18009, 16008 | 1446 | 1274 / 172 / 0 | 2 | 0.988 |
-| ROI-10 | low nuclear density tissue | 26013, 6003 | 544 | 501 / 43 / 0 | 1 | 0.473 |
-| ROI-11 | tissue boundary | 20010, 26013 | 563 | 525 / 38 / 0 | 0 | 0.440 |
-| ROI-12 | potential segmentation artifact | 8004, 32016 | 1340 | 1196 / 144 / 0 | 12 | 1.000 |
-| ROI-13 | representative random tissue | 14007, 10005 | 1099 | 1019 / 80 / 0 | 5 | 0.655 |
-| ROI-14 | representative random tissue | 22011, 12006 | 1394 | 1263 / 131 / 0 | 3 | 0.991 |
-
-ROI-07 and ROI-08 have low tissue fractions because the 1 mm window also
-covers glass or a cleft. They remain useful as mixed or sparse-tissue
-examples, and they should be reviewed with that caveat.
-
-### 6.1 Five ROIs worth reviewing together
-
-1. **ROI-01, neoplastic cluster.** Context view shows a compact dark focus
-   inside otherwise pink tissue. The detail crop contains densely packed
-   nuclei, elongated profiles, and red blood cells in nearby spaces. Many
-   predicted neoplastic contours sit inside that crowded focus. This is the
-   highest-priority review region. The morphology is not sufficient for a
-   diagnosis.
-2. **ROI-04 / ROI-05, inflammatory-rich edges.** Small, dark, relatively
-   round nuclei sit among elongated stromal nuclei and along tissue edges.
-   These regions are useful for comparing predicted inflammatory versus
-   connective labels.
-3. **ROI-06, connective-majority muscle-like field.** Elongated nuclei lie
-   in parallel with pink fibers. This is a good teaching field for nuclear
-   shape, extracellular matrix, and why “connective” is a broad label.
-4. **ROI-09, high nuclear density.** A cellular field with mixed elongated
-   and rounder nuclei, useful for checking whether density reflects true
-   cellularity or local crowding.
-5. **ROI-12, invalid-contour enrichment.** Twelve invalid contours in one
-   1 mm window. Useful for seeing whether automatic validity failures
-   correspond to visible segmentation problems.
-
-ROI-02 is also useful because its detail crop shows a vessel-like space
-with red blood cells and surrounding elongated nuclei, almost all predicted
-connective.
-
-## 7. Nuclear morphology galleries
-
-| Gallery | Path |
+| Figure | Path |
 | --- | --- |
-| Connective, 36 nuclei | `research/outputs/phase5a_jp2k33003/figures/galleries/gallery_connective.png` |
-| Inflammatory, 36 nuclei | `research/outputs/phase5a_jp2k33003/figures/galleries/gallery_inflammatory.png` |
-| Neoplastic, all 37 | `research/outputs/phase5a_jp2k33003/figures/galleries/gallery_neoplastic.png` |
+| A. Original H&E | `research/outputs/phase5a_jp2k33003/figures/whole_slide/A_he_thumbnail.png` |
+| B. All nuclei by class | `research/outputs/phase5a_jp2k33003/figures/whole_slide/B_all_nuclei.png` |
+| C. Connective map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_connective_map.png` |
+| C. Inflammatory map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_inflammatory_map.png` |
+| C. Neoplastic map | `research/outputs/phase5a_jp2k33003/figures/whole_slide/C_neoplastic_map.png` |
+| D. Total density | `research/outputs/phase5a_jp2k33003/figures/whole_slide/D_total_density.png` |
+| E. Inflammatory density | `research/outputs/phase5a_jp2k33003/figures/whole_slide/E_inflammatory_density.png` |
+| F. 37 neoplastic predictions | `research/outputs/phase5a_jp2k33003/figures/whole_slide/F_neoplastic_map.png` |
+| Numbered neoplastic map | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_numbered_map.png` |
 
-Each crop is about 48 µm wide. The top tile is H&E without overlay. The
-bottom tile shows the predicted contour. Captions report `type_prob`.
+Measured overview observations:
 
-### 7.1 Morphological features that help distinguish broad populations
+- The slide contains two tissue pieces.
+- Predicted connective nuclei are distributed throughout both pieces.
+- Predicted inflammatory nuclei are widespread, with denser pockets.
+- The 37 neoplastic predictions are spatially clustered. Thirty-two of
+  them occupy one compact focus.
 
-These are general histology cues, not rules that replace a pathologist.
+## 7. Representative histology-candidate ROI galleries
 
-- **Nuclear size.** Small, dark nuclei are often seen in lymphocytes and
-  other leukocytes. Larger or more open nuclei are more typical of many
-  stromal, endothelial, epithelial, or muscle-associated cells. Size alone
-  is not diagnostic.
-- **Nuclear shape.** Round nuclei and elongated nuclei often belong to
-  different tissue compartments. Elongation can also be produced by
-  sectioning angle.
-- **Chromatin appearance.** Vesicular, speckled, or densely hyperchromatic
-  chromatin can differ among cell types and among activation states.
-- **Staining intensity.** Darker hematoxylin often reflects condensed
-  chromatin. Intensity also depends on stain batch and scan color.
-- **Pleomorphism.** Variation in size and shape can be a warning sign in
-  neoplasia, but reactive and crowded nuclei can also vary.
-- **Extracellular matrix.** Abundant pink matrix with relatively few
-  nuclei suggests stroma or muscle rather than a packed epithelial sheet.
-- **Architecture.** Glands, vessels, muscle bundles, and tissue edges
-  provide context that a nucleus-only crop cannot supply.
+Thirteen 250 µm ROIs were selected. Each figure has four aligned panels:
 
-### 7.2 Measured gallery observations
+A. Original H&E  
+B. Detection centroids  
+C. Segmentation outlines  
+D. Classification-colored outlines  
 
-- Many predicted connective nuclei are elongated and sit in pink fibrous
-  tissue. Some low-`type_prob` connective examples look less typical.
-- Many predicted inflammatory nuclei are smaller, darker, and rounder.
-  Some sit in clusters along clefts or tissue edges.
-- Most of the 37 predicted neoplastic nuclei come from one or a few
-  crowded foci. In the gallery, many of those crops show densely packed
-  nuclei together with red blood cells. Several contours follow elongated
-  profiles rather than large, pleomorphic epithelial nuclei.
+Outlines are thin. Each panel includes a 50 µm scale bar, ROI origin in
+pixels and micrometers, class counts, and a legend.
 
-These are visual observations. They raise a specific review question:
-whether the neoplastic cluster represents true neoplastic nuclei, vessel or
-blood-associated nuclei, crowded inflammatory nuclei, or a mixture. The
-current evidence is not sufficient to choose among those explanations.
+CSV: `research/outputs/phase5a_jp2k33003/roi_panels_4/histology_roi_summary.csv`  
+Figures: `research/outputs/phase5a_jp2k33003/figures/roi_panels_4/HROI-XX_four_panel.png`
 
-## 8. Quantitative morphology
+These identities are computational candidates unless a later histological
+review confirms them. Tissue names below describe visual appearance only.
 
-Invalid contours excluded: 147. Valid nuclei used: 34,192 connective,
-3,557 inflammatory, and 37 neoplastic.
+| ROI | Selection | Origin px | n | C / I / N | Visual review of the candidate |
+| --- | --- | --- | --- | --- | --- |
+| HROI-01 | longitudinal fiber candidate | 17017, 10010 | 61 | 58 / 3 / 0 | Parallel fibers and elongated nuclei are plausible |
+| HROI-02 | differently oriented fiber candidate | 17017, 29029 | 68 | 64 / 4 / 0 | Fiber direction differs from HROI-01; orientation coherence is lower |
+| HROI-03 | elongated-nuclei candidate | 15015, 39039 | 54 | 54 / 0 / 0 | Elongated nuclei along pink fibers are plausible |
+| HROI-04 | rounded-nuclei candidate | 12012, 33033 | 89 | 75 / 14 / 0 | Mixed; some rounder nuclei plus elongated nuclei and a vessel-like space |
+| HROI-05 | vessel/capillary candidate | 2002, 37037 | 95 | 82 / 13 / 0 | Pale loosely textured tissue; a vessel is not confirmed |
+| HROI-06 | adipose-like pale-region candidate | 3003, 35035 | 70 | 58 / 12 / 0 | Pale tissue and scattered red cells; adipose is not confirmed |
+| HROI-07 | high nuclear density | 10010, 38038 | 176 | 156 / 20 / 0 | High density; also contains vessel-like spaces and red cells |
+| HROI-08 | low nuclear density tissue | 27027, 9009 | 40 | 35 / 5 / 0 | Lower density, but the window also includes a tissue edge |
+| HROI-09 | tissue edge | 18018, 25025 | 30 | 29 / 1 / 0 | Clear tissue-glass boundary |
+| HROI-10 | fold or staining-artifact candidate | 18018, 8008 | 65 | 57 / 8 / 0 | Overlapping darker tissue consistent with a fold or compression artifact |
+| HROI-11 | QuPath cursor neighborhood | 20556, 9928 | 70 | 60 / 10 / 0 | Muscle-like field with small vessel-like spaces; user coordinates lie inside this window |
+| HROI-12 | representative random tissue | 25025, 12012 | 80 | 74 / 6 / 0 | Ordinary matrix-rich field |
+| HROI-13 | neoplastic cluster / vessel-like candidate | 15068, 15584 | 103 | 65 / 6 / 32 | Compact red-cell-rich foci containing most neoplastic predictions |
 
-Plots: `research/outputs/phase5a_jp2k33003/figures/morphology/`  
-Table: `research/outputs/phase5a_jp2k33003/morphology/nuclear_morphology.csv`  
-Summary: `research/outputs/phase5a_jp2k33003/morphology/morphology_summary.json`
+HROI-05 and HROI-06 show that simple color features can select pale tissue
+without confirming a vessel or adipose identity. The stronger vessel-like
+examples on this slide are HROI-07 and HROI-13.
 
-This is exploratory description from one slide. The thousands of nuclei
-share tissue, stain, scanner, and model, so they are not independent
-replicates. No p-values are reported.
+Earlier 1 mm context ROIs from the first Phase 5A pass remain available in
+`research/outputs/phase5a_jp2k33003/figures/rois/`.
 
-### 8.1 Per-class medians and IQRs
+## 8. All 37 neoplastic predictions
 
-| Metric | Connective median (IQR) | Inflammatory median (IQR) | Neoplastic median (IQR) |
+This review does not assume that neoplastic classifications indicate
+cancer, and it does not assume that they are false positives.
+
+| Product | Path |
+| --- | --- |
+| Numbered table | `research/outputs/phase5a_jp2k33003/neoplastic/neoplastic_predictions.csv` |
+| Summary | `research/outputs/phase5a_jp2k33003/neoplastic/neoplastic_summary.json` |
+| Close-up contact sheet | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_closeup_contact_sheet.png` |
+| Wider-context contact sheet | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_context_contact_sheet.png` |
+| Cluster zoom | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_cluster_zoom.png` |
+| Whole-slide numbered map | `research/outputs/phase5a_jp2k33003/figures/neoplastic/neoplastic_numbered_map.png` |
+
+Each contact-sheet tile reports the detection identifier, pixel and
+micrometer coordinates, `type_prob`, area, equivalent diameter,
+eccentricity, and solidity. All 37 contours were valid.
+
+### 8.1 Spatial distribution
+
+| Observation | Value |
+| --- | --- |
+| Predictions | 37 |
+| Median `type_prob` | 0.935 |
+| Minimum `type_prob` | 0.232 (N36) |
+| x range | 15,315–24,685 px |
+| y range | 8,726–32,192 px |
+| Nuclei with ≥5 neighbors within 100 µm | 32 |
+| Maximum neighbors within 100 µm | 32 |
+| Median distance to background | 184 µm |
+| Within 50 µm of background | 1 (N03, 28.8 µm) |
+| Off tissue mask | 0 |
+| Local dark fraction > 0.2 | 0 |
+
+The numbered map shows one dense red cluster and five spatially separate
+predictions: N01, N02, N03, N36, and N37.
+
+The cluster occupies roughly `x = 3825–3909 µm`, `y = 3996–4045 µm`.
+HROI-13 contains 32 of the 37 neoplastic predictions.
+
+### 8.2 Visual observations
+
+Close-up and context sheets show two morphological settings:
+
+- **N01–N03.** Larger, more isolated nuclei in the upper tissue piece.
+  Areas are 36.8, 53.9, and 49.8 µm². These are among the largest
+  neoplastic predictions. They are not inside the main cluster.
+- **N04–N35.** Most of these nuclei sit in compact foci that also contain
+  many red blood cells and a vessel-like outline. Several contours follow
+  elongated or crowded profiles. The cluster zoom shows two neighboring
+  red-cell-rich spaces rather than a large epithelial nest.
+- **N36–N37.** Isolated nuclei outside the main cluster. N36 has the
+  lowest `type_prob` (0.232) and sits in a more fibrous field.
+
+These predictions are concentrated in a vessel-like, red-cell-rich region,
+with a few additional isolated nuclei. They are not concentrated at tissue
+edges, and the local dark-fraction screen did not flag them as sitting in
+obviously dark fold pixels. That spatial pattern is a review finding. It
+does not decide whether the classifications are correct.
+
+Median neoplastic measurements: area 14.60 µm², equivalent diameter
+4.31 µm, eccentricity 0.802, solidity 0.932. The neoplastic group is
+closer in size to the connective group than to the inflammatory group, and
+the IQR is wide.
+
+## 9. Nuclear morphology
+
+Invalid contours excluded: 147. Valid nuclei: 34,192 connective, 3,557
+inflammatory, and 37 neoplastic.
+
+| Product | Path |
+| --- | --- |
+| Extended table | `research/outputs/phase5a_jp2k33003/morphology/nuclear_morphology_extended.csv` |
+| Extended summary | `research/outputs/phase5a_jp2k33003/morphology/morphology_extended_summary.json` |
+| Shape-group plot | `research/outputs/phase5a_jp2k33003/figures/morphology_extended/shape_group_class_composition.png` |
+| Metric plots | `research/outputs/phase5a_jp2k33003/figures/morphology_extended/` |
+
+No p-values are reported. The thousands of nuclei share tissue, stain,
+scanner, and model.
+
+### 9.1 Per-class medians and IQRs
+
+| Metric | Connective | Inflammatory | Neoplastic |
 | --- | --- | --- | --- |
 | Area (µm²) | 16.44 (11.70) | 10.30 (6.46) | 14.60 (11.26) |
 | Perimeter (µm) | 17.76 (6.88) | 12.56 (4.00) | 16.83 (8.06) |
 | Equivalent diameter (µm) | 4.58 (1.61) | 3.62 (1.15) | 4.31 (1.70) |
-| Circularity | 0.677 (0.183) | 0.830 (0.068) | 0.669 (0.153) |
+| Major axis (µm) | 6.35 (2.67) | 4.25 (1.33) | 5.94 (3.41) |
+| Minor axis (µm) | 3.26 (1.42) | 3.07 (1.10) | 3.01 (1.21) |
+| Aspect ratio | 1.41 (0.57) | 1.20 (0.28) | 1.42 (0.49) |
 | Eccentricity | 0.850 (0.146) | 0.674 (0.195) | 0.802 (0.214) |
 | Solidity | 0.946 (0.037) | 0.965 (0.018) | 0.932 (0.037) |
-| Aspect ratio | 1.41 (0.57) | 1.20 (0.28) | 1.42 (0.49) |
-| Mean hematoxylin OD | 0.057 (0.033) | 0.088 (0.026) | 0.053 (0.013) |
-| Hematoxylin OD SD | 0.034 (0.015) | 0.043 (0.012) | 0.023 (0.004) |
+| Circularity | 0.677 (0.183) | 0.830 (0.068) | 0.669 (0.153) |
 
-### 8.2 Interpretation of the measurements
+Predicted inflammatory nuclei are smaller, rounder, and more circular.
+Predicted connective nuclei are larger and more elongated. Predicted
+neoplastic nuclei are intermediate in size and more variable.
 
-Measured pattern:
+### 9.2 Elongated versus rounded classification patterns
 
-- Predicted inflammatory nuclei are smaller, rounder, and more strongly
-  hematoxylin-stained than predicted connective nuclei.
-- Predicted connective nuclei are larger, more elongated, and more
-  variable in circularity.
-- The 37 predicted neoplastic nuclei have median size closer to the
-  connective group than to the inflammatory group, with a wide IQR. Their
-  hematoxylin OD is closer to connective nuclei than to inflammatory
-  nuclei.
+| Shape group | n | Connective | Inflammatory | Neoplastic |
+| --- | --- | --- | --- | --- |
+| Elongated | 17,213 | 17,034 (99.0%) | 166 (1.0%) | 13 |
+| Intermediate | 18,245 | 15,640 (85.7%) | 2,584 (14.2%) | 21 |
+| Rounded | 2,328 | 1,518 (65.2%) | 807 (34.7%) | 3 |
 
-Biological reading, kept separate:
+Elongated nuclei are almost always classified as connective. Rounded
+nuclei are still mostly connective, but the inflammatory fraction is much
+higher than in the elongated group. Shape is associated with the predicted
+class on this slide. Shape does not identify cell type.
 
-- Smaller, darker, rounder nuclei are a reasonable morphological cue for
-  many inflammatory cells in H&E.
-- Elongated nuclei in matrix-rich tissue are a reasonable cue for stromal
-  or muscle-associated nuclei.
-- The neoplastic measurements do **not** show a clean “large, pale,
-  pleomorphic epithelial nucleus” pattern on this slide. That is a reason
-  to review the images, not a diagnosis.
+### 9.3 Orientation in representative muscle-candidate regions
 
-## 9. Segmentation quality control
+| Product | Path |
+| --- | --- |
+| Summary | `research/outputs/phase5a_jp2k33003/orientation/orientation_summary.json` |
+| Histogram | `research/outputs/phase5a_jp2k33003/figures/orientation/orientation_delta_histogram.png` |
+| HROI-01 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-01_orientation.png` |
+| HROI-02 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-02_orientation.png` |
+| HROI-03 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-03_orientation.png` |
+| HROI-11 overlay | `research/outputs/phase5a_jp2k33003/figures/orientation/HROI-11_orientation.png` |
 
-Summary: `research/outputs/phase5a_jp2k33003/segmentation_qc_summary.json`  
-Figures: `research/outputs/phase5a_jp2k33003/figures/qc/`
+Across 253 nuclei in four ROIs:
+
+- Median axial difference between nuclear major axis and local
+  structure-tensor axis: 40.6°
+- Mean axial difference: 41.5°
+- Fraction with difference ≤ 20°: 27.3%
+
+| ROI | Nuclear mean | Nuclear resultant | Fiber mean | Fiber resultant | Median axial difference |
+| --- | --- | --- | --- | --- | --- |
+| HROI-01 | 141.5° | 0.833 | 128.3° | 0.626 | 22.2° |
+| HROI-02 | 178.5° | 0.551 | 95.8° | 0.422 | 52.9° |
+| HROI-03 | 159.9° | 0.652 | 109.7° | 0.494 | 46.4° |
+| HROI-11 | 153.7° | 0.595 | 116.5° | 0.632 | 35.9° |
+
+HROI-01 shows the strongest nuclear orientation coherence and the closest
+median alignment. The histogram across the four ROIs is broad. Structure
+tensor orientation estimates local image texture, not a confirmed
+muscle-fiber identity. Alignment must not be used to infer cell identity.
+
+## 10. Segmentation quality control
+
+| Product | Path |
+| --- | --- |
+| Extended summary | `research/outputs/phase5a_jp2k33003/qc_extended/qc_extended_summary.json` |
+| Per-nucleus flags | `research/outputs/phase5a_jp2k33003/qc_extended/qc_flags.csv` |
+| Valid gallery | `research/outputs/phase5a_jp2k33003/figures/qc_extended/valid_contour_gallery.png` |
+| Invalid gallery | `research/outputs/phase5a_jp2k33003/figures/qc_extended/invalid_contour_gallery.png` |
+| Other flag galleries | `research/outputs/phase5a_jp2k33003/figures/qc_extended/` |
+| Repair attempts | `research/outputs/phase5a_jp2k33003/morphology/invalid_contour_repair_attempts.json` |
 
 Automatic flags are candidate screens. They are not confirmed segmentation
-errors unless visually reviewed.
+errors unless visually reviewed. Original contours were preserved.
 
-| Flag | Rule | n | By class | Visual note |
-| --- | --- | --- | --- | --- |
-| Invalid contour | Shapely invalid or empty | 147 | Connective 141; Inflammatory 6 | Some contours are only mildly irregular; others are visibly distorted |
-| Unusually large | area > Q3 + 3×IQR = 56.78 µm² | 303 | Connective 303 | Example is an elongated nucleus; large size is not automatically a merge |
-| Unusually small | area < max(0, Q1 − 3×IQR) | 0 | — | No nuclei met this cutoff |
-| Highly elongated | aspect ratio ≥ 99th percentile (3.24) | 378 | Connective 377; Neoplastic 1 | Many elongated stromal nuclei are expected on this slide |
-| Low-circularity candidate merged | circularity < 0.55 and area > median | 3,758 | Connective 3,757; Neoplastic 1 | Threshold is too broad for elongated tissue nuclei; treat as a weak screen |
-| Small-fragment candidate split | area < 2nd percentile | 737 | Connective 524; Inflammatory 212; Neoplastic 1 | Small size is not proof of a split nucleus |
-| Patch margin or border | `cell_status` ≠ 0 | 6,715 | Connective 6,068; Inflammatory 641; Neoplastic 6 | CellViT++ margin/border flag relative to the inference patch; not automatically a visible artifact |
+### 10.1 The 147 invalid contours
 
-`cell_status` is assigned in `get_cell_position_marging`: 0 means the
-nucleus is in the patch interior; 1–8 mark margin or border positions
-clockwise from the top-left.
+All 147 invalid contours failed because of self-intersection. By class:
+Connective 141, Inflammatory 6, Neoplastic 0.
 
-The previously noted 147 invalid contours were confirmed. They were
-excluded from morphology calculations and left unchanged in the original
-prediction files. The CellViT++ segmentation algorithm was not modified.
+The invalid gallery shows that some flagged contours still follow a
+visible nuclear profile, while others are kinked or locally distorted.
+Computational invalidity is therefore not the same as a confirmed
+segmentation failure.
 
-## 10. Limitations
+Repair with `Polygon.buffer(0)` made all 147 geometries valid. In this
+run the repaired polygon area matched the original shoelace area, so the
+repair mainly restored validity rather than changing measured size.
+Repaired geometries were stored separately and were not used for the
+primary morphology table.
 
-- One example slide was analyzed. Findings do not generalize to other
-  organs, stains, scanners, or laboratories.
+### 10.2 Quantified candidate flags
+
+| Flag | Rule | n | By class |
+| --- | --- | --- | --- |
+| Invalid / self-intersecting | Shapely invalid | 147 | C 141; I 6 |
+| Extremely small | area < 1st percentile of valid nuclei | 363 | C 241; I 121; N 1 |
+| Extremely large | area > Q3 + 3×IQR | 303 | C 303 |
+| Unusual aspect ratio | aspect ≥ 99th percentile | 378 | C 377; N 1 |
+| Candidate merged | circularity < 0.45 and area > median | 1,173 | C 1,172; N 1 |
+| Candidate fragmented | area < 2nd percentile | 737 | C 524; I 212; N 1 |
+| Artifact-prone edge or dark | distance to background < 25 µm or local dark pixel | 7,295 | C 6,456; I 839 |
+| Patch margin or border | `cell_status` ≠ 0 | 6,715 | C 6,068; I 641; N 6 |
+
+The earlier Phase 5A unusually-small cutoff using Q1 − 3×IQR flagged zero
+nuclei. The extended screen uses a percentile rule and therefore flags a
+small-size tail. Small size is not proof of fragmentation. Several
+extremely small examples sit near red cells or tissue edges.
+
+The candidate-merged gallery includes elongated nuclei whose contours
+follow a single visible profile, as well as more irregular outlines.
+Elongation is expected on this slide, so low circularity is a weak merge
+screen.
+
+The candidate-fragmented gallery includes tiny contours on small nuclear
+profiles and some edge objects. Visual review is required before calling
+any of them split nuclei.
+
+`cell_status` is a CellViT++ patch-margin flag. It is not automatically a
+visible tissue artifact.
+
+Detection, segmentation, and classification remain separate: a nucleus can
+be detected, segmented with a valid contour, and still receive a class
+label that is not biologically specific for cardiac tissue.
+
+## 11. Earlier Phase 5A galleries and morphology
+
+The first-pass products remain available and were not overwritten:
+
+- Class galleries: `research/outputs/phase5a_jp2k33003/figures/galleries/`
+- Original morphology table: `research/outputs/phase5a_jp2k33003/morphology/nuclear_morphology.csv`
+- Original QC figures: `research/outputs/phase5a_jp2k33003/figures/qc/`
+- Original 14 ROIs: `research/outputs/phase5a_jp2k33003/roi_summary.csv`
+
+Those products remain useful for class-level visual review. The extended
+review adds histology-candidate four-panel ROIs, the full neoplastic
+contact sheets, axis and orientation measurements, and the expanded QC
+screens.
+
+## 12. Tests
+
+```bash
+python -m unittest research.tests.test_phase5a -v
+```
+
+Result: 9 tests, all passed.
+
+| Test | Purpose |
+| --- | --- |
+| `test_um_px_roundtrip` | Physical-unit conversion |
+| `test_qupath_cursor_conversion` | QuPath µm to full-resolution pixels |
+| `test_circle_metrics` | Area, circularity, eccentricity |
+| `test_ellipse_orientation_and_axes` | Axes and axial orientation |
+| `test_axial_periodicity` | 180-degree orientation statistics |
+| `test_invalid_bowtie` | Invalid contour detection |
+| `test_counts_and_alignment` | Baseline counts and detection/segmentation alignment |
+| `test_object_to_embedding_correspondence` | Graph positions versus segmentation centroids |
+| `test_centroids_inside_slide` | Coordinate bounds |
+
+## 13. Preparation for Phase 5B
+
+This section is a read-only assessment of the existing
+bladder-he-mini-thesis project. No bladder research tissue was processed
+during Phase 5A. The mini-thesis repository was not modified.
+
+The H&E images in that project are confidential unpublished research
+images. They must not be shared, redistributed, or uploaded.
+
+### 13.1 Six previously analyzed matched fields
+
+The Cellpose-SAM resolution and diameter comparison used six 1024 × 1024
+native 40× fields, each 269.324288 µm wide, at 0.263012 µm/px.
+
+| Field | Crop ID | Parent ROI | ROI-relative origin px | Level-0 origin px | Descriptive note from the mini-thesis |
+| --- | --- | --- | --- | --- | --- |
+| F1 | `r1_dense_lymph` | ROI_1 | 1024, 3072 | 77380, 76024 | Dense lymphocyte-like region |
+| F2 | `r1_epithelial_vessel` | ROI_1 | 1024, 1024 | 77380, 73976 | Epithelial-like and vascular region |
+| F3 | `r1_sparse_rbc` | ROI_1 | 0, 0 | 76356, 72952 | Blood-rich region |
+| F4 | `r2_dense_fold` | ROI_2 | 2048, 1024 | 67203, 74180 | Suspected tissue-fold region |
+| F5 | `r2_mixed_nuclei` | ROI_2 | 2048, 2048 | 67203, 75204 | Mixed nuclear morphology |
+| F6 | `r2_stroma_sparse` | ROI_2 | 0, 3072 | 65155, 76228 | Sparse stromal-like region |
+
+Parent ROIs:
+
+| ROI | Level-0 origin | Size |
+| --- | --- | --- |
+| ROI_1 | 76356, 72952 | 4096 × 4096 px |
+| ROI_2 | 65155, 73156 | 4096 × 4096 px |
+
+The descriptive names are previous visual notes. They are not
+pathologist-confirmed identities.
+
+### 13.2 Availability of coordinates, dimensions, masks and slide information
+
+| Resource | Available? | Location / note |
+| --- | --- | --- |
+| Field coordinates and physical size | Yes | `figures/12_nuclear_vs_whole_cell/overview/comparison_field_coordinates.csv` |
+| Spatial validation of crop origins | Yes | `figures/12_nuclear_vs_whole_cell/overview/spatial_validation.json` |
+| Level-0 origins | Yes | `experiments/resolution_compare/outputs/resolution_summary.json` |
+| Source slide name and recorded path | Yes | `roi_metadata.json`; slide file `PH 001 C13_085117.svs` is present at the recorded local path |
+| Native calibration | Yes | 40×, 0.263012 µm/px; slide dimensions previously recorded as 113,415 × 87,668 |
+| Parent ROI images | Yes | `rois/ROI_1.png`, `rois/ROI_2.png` |
+| 40× field crops | Yes | `experiments/resolution_compare/crops/{field}_40x.png` |
+| Cellpose-SAM masks and object tables | Yes | `experiments/resolution_compare/outputs/{field}_40x_{diamNone,diam50}_{masks.npy,objects.csv}` |
+| Later nuclear-versus-cell masks | Yes | `experiments/nuclear_vs_cell/masks/{field}_{C,D}_masks.npy` |
+| CellViT++ predictions on these fields | No | Not generated; bladder tissue was not processed in Phase 5A |
+
+The previous comparison did not treat either Cellpose setting as ground
+truth, and no QuPath nuclear annotations were available for precision,
+recall, or IoU against a reference.
+
+### 13.3 Proposed reproducible comparison
+
+Phase 5B should compare CellViT++ and Cellpose-SAM on the same physical
+tissue regions. Neither method should be treated as ground truth.
+
+Proposed workflow:
+
+1. Keep the mini-thesis repository read-only, or copy only the coordinate
+   table and calibration into a new CellViT++ Phase 5B config.
+2. Confirm authorization before opening the confidential slide.
+3. Extract the six 1024 × 1024 level-0 fields from the recorded origins.
+4. Run CellViT++ on those same physical fields, or crop CellViT++ objects
+   from a whole-slide run using the same origins. Record runtime and peak
+   memory.
+5. Load the existing Cellpose-SAM 40× masks. Prefer experiment C
+   (diameter 50) as the conservative native-resolution comparator, and
+   keep experiment D as a sensitivity comparator because the previous
+   review found extra lumen objects in the blood-rich field.
+6. Convert both outputs to a common object table: centroid, contour or
+   mask, area, and physical units using 0.263012 µm/px.
+7. Match objects within each field. Report unmatched objects in both
+   directions.
+8. Review disagreements visually. Do not convert disagreement counts into
+   accuracy without a reference annotation.
+
+Proposed metrics:
+
+| Topic | Metrics |
+| --- | --- |
+| Detection matching | One-to-one matches within a fixed centroid radius, for example 0.5 × median equivalent diameter; unmatched counts in both directions |
+| Nuclear counts | Count per field and per mm²; difference and ratio, without declaring a winner |
+| Object-level IoU | IoU for matched pairs; distribution rather than a single mean |
+| Centroid displacement | Euclidean distance in µm for matched pairs |
+| Nuclear morphology | Area, equivalent diameter, eccentricity, solidity, circularity for matched and unmatched objects |
+| Split and merge events | One CellViT++ object overlapping multiple Cellpose objects, and the reverse |
+| Runtime and memory | Wall time, peak RSS, and GPU memory if CellViT++ is run on GPU |
+| Visual review | Side-by-side overlays of agreements, splits, merges, and method-only objects, including the fold and blood-rich fields |
+
+Classification should not be the primary Phase 5B endpoint. The public
+example slide already shows that PanNuke labels are not a cardiac or
+bladder cell atlas. Phase 5B is first a detection and segmentation
+comparison.
+
+## 14. Limitations and remaining scientific uncertainties
+
+- One public example slide was analyzed.
 - Species, diagnosis, and normal-versus-pathological status are unknown.
-- Heart-tissue and H&E labels come from public catalogs, not from a
-  pathology report or an embedded stain tag.
-- CellViT++ PanNuke labels are broad. Connective is not synonymous with
-  fibroblast. Neoplastic is not synonymous with malignant.
+- Heart-tissue and H&E labels come from public catalogs.
+- PanNuke labels have no cardiomyocyte, endothelial, or fibroblast class.
+- Heart is not a PanNuke tissue class in this checkpoint.
+- Connective is not synonymous with fibroblast.
+- Neoplastic is not synonymous with malignant, and is not automatically a
+  false positive.
 - `type_prob` is a within-mask vote fraction.
-- The original segmentation GeoJSON failed to import in QuPath 0.7.0.
-- Density estimates depend on an Otsu tissue mask and 250 µm bins. 2,429
-  nuclei had centroids outside that mask.
-- Morphology uses 2D nuclear contours, not 3D nuclear volume.
-- Hematoxylin OD is relative and stain-dependent.
-- QC flags include expected biological elongation as well as possible
+- Several histology ROI identities remain computational candidates.
+- HROI-05 and HROI-06 did not visually confirm the intended vessel or
+  adipose identity.
+- Orientation alignment is moderate and ROI-dependent.
+- QC flags include expected biological variation as well as possible
   errors.
-- QuPath testing was performed with headless scripts. Interactive GUI
-  review by the user is still required.
-- No independent pathologist annotation was available for this slide.
-- UMAP, Leiden clustering, classifier training, and CellDIVE integration
-  were deferred.
+- The original segmentation GeoJSON failed to import in QuPath 0.7.0.
+- Interactive QuPath review by the user is still required.
+- No independent pathologist annotation was available.
+- Bladder tissue was not processed. Phase 5B remains a proposal.
 
-## 11. Questions for further investigation
+Open review questions:
 
-1. In ROI-01, are the predicted neoplastic nuclei inside a vessel, a
-   tissue tear, a packed inflammatory focus, or a true atypical nest?
-2. Do the 37 neoplastic predictions remain neoplastic if a pathologist
-   reviews the same coordinates in QuPath?
-3. How many predicted inflammatory nuclei are true leukocytes versus
-   small stromal or endothelial nuclei?
-4. Are the 147 invalid contours concentrated at tissue edges, folds, or
-   patch boundaries?
-5. Does a more conservative tissue mask recover the 2,429 off-mask nuclei
-   without including glass?
-6. Would a bladder H&E slide, with known epithelial architecture, produce
-   the epithelial and neoplastic patterns that this example slide lacks?
-7. After later embedding analysis, do the 1,280-dimensional vectors
-   separate the small, dark inflammatory nuclei from elongated connective
-   nuclei?
+1. In the neoplastic cluster, which nuclei belong to vessel wall, blood,
+   inflammatory cells, or another population?
+2. Are N01–N03 morphologically distinct from the clustered predictions?
+3. How many predicted inflammatory nuclei are leukocytes versus small
+   stromal or endothelial nuclei?
+4. Which of the 147 invalid contours are visible segmentation errors?
+5. Would the six bladder fields, with known epithelial and inflammatory
+   architecture, produce different CellViT++ class patterns?
 
-## 12. How to reproduce
+## 15. How to reproduce
 
-From the repository root, with the `cellvit` environment active:
+From the repository root, with the existing `cellvit` environment active:
 
 ```bash
 python research/scripts/run_phase5a.py
+python research/scripts/run_phase5a_complete.py
+python -m unittest research.tests.test_phase5a -v
 ```
 
-To adapt the workflow to another slide, copy
+`run_phase5a.py` rebuilds the first-pass products. `run_phase5a_complete.py`
+validates the existing predictions and writes the extended review products
+without rerunning inference.
+
+To adapt the workflow to another public slide, copy
 `research/configs/phase5a_jp2k33003.yaml` and change the relative
 `slide_path`, `prediction_dir`, `slide_stem`, and `output_dir` fields.
 
-## 13. References
+## 16. References
 
 1. Hörst F, Rempe M, Heine L, et al. CellViT: Vision Transformers for
    precise cell segmentation and classification. *Medical Image Analysis*.
@@ -662,7 +829,7 @@ To adapt the workflow to another slide, copy
    https://arxiv.org/abs/2501.05269
 3. Gamper J, Alemi Koohbanani N, Benet K, Khuram A, Rajpoot N. PanNuke: An
    Open Pan-Cancer Histology Dataset for Nuclei Instance Segmentation and
-   Classification. *ECDP / arXiv:2003.10778*.
+   Classification. arXiv:2003.10778.
    https://arxiv.org/abs/2003.10778
 4. Ruifrok AC, Johnston DA. Quantification of histochemical staining by
    color deconvolution. *Analytical and Quantitative Cytology and
@@ -674,15 +841,11 @@ To adapt the workflow to another slide, copy
    https://openslide.org/formats/aperio/
 7. OpenSlide testdata, Aperio directory.
    https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/
-8. Hugging Face mirror of OpenSlide testdata README.
-   https://huggingface.co/datasets/neurodeskorg/webapps/raw/main/openslide/README.md
-9. histolab data module, `heart_tissue()`.
+8. histolab data module, `heart_tissue()`.
    https://histolab.readthedocs.io/en/latest/api/data.html
-10. pathology.network record for `JP2K-33003-2.svs`.
-    https://the.pathology.network/view.aspx?View=%2FSupported+Formats%2FOpenSlide%2FAperio%2FJP2K-33003-2.svs&global=%2FSupported+Formats%2FOpenSlide%2FAperio
-11. Young B, O'Dowd G, Woodford P. *Wheater's Functional Histology*.
-    Elsevier. Standard reference for H&E appearance of nuclei, stroma, and
-    vessels.
-12. Kumar V, Abbas AK, Aster JC. *Robbins and Cotran Pathologic Basis of
-    Disease*. Elsevier. Standard reference for inflammation, nuclear
-    morphology, and the distinction between model labels and diagnosis.
+9. pathology.network record for `JP2K-33003-2.svs`.
+   https://the.pathology.network/view.aspx?View=%2FSupported+Formats%2FOpenSlide%2FAperio%2FJP2K-33003-2.svs&global=%2FSupported+Formats%2FOpenSlide%2FAperio
+10. Young B, O'Dowd G, Woodford P. *Wheater's Functional Histology*.
+    Elsevier.
+11. Kumar V, Abbas AK, Aster JC. *Robbins and Cotran Pathologic Basis of
+    Disease*. Elsevier.

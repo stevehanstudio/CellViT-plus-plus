@@ -6,10 +6,21 @@ original CellViT++ inference package.
 ## Phase 5A: example-slide visual validation
 
 Activate the existing `cellvit` environment, then run from the repository
-root:
+root.
+
+Initial visualization and morphology workflow:
 
 ```bash
 python research/scripts/run_phase5a.py
+```
+
+Extended review of histology-candidate ROIs, all 37 neoplastic predictions,
+orientation, and expanded QC:
+
+```bash
+python research/scripts/run_phase5a_complete.py
+python research/scripts/export_hroi_geojson.py
+python -m unittest research.tests.test_phase5a
 ```
 
 The default configuration is
